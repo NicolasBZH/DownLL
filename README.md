@@ -209,12 +209,20 @@ bare-metal, `install.sh` installe `curl_cffi`). Vider `IMPERSONATE` pour désact
 ## Navigateur intégré (option)
 
 Depuis la **barre de menu en haut**, l'onglet **« 🌐 Navigateur »** pilote un
-**vrai Chromium côté serveur** (Playwright), streamé dans la page : tu navigues
-(clics, **clavier mobile** avec IME, **gestes tactiles natifs** pincer/défiler,
-**login**, **age-gate**, suivi des **nouveaux onglets/popups**), avec **Tor en
-option** et un **sélecteur de qualité** du flux (Auto/Net/Fluide). Le bouton **⬇**
-télécharge la vidéo de la page courante — en réutilisant **l'URL ET les cookies**
-de ta session (donc les contenus derrière connexion/âge passent).
+**vrai Chromium côté serveur** (Playwright), streamé dans la page :
+- **Navigation complète** : multi-onglets (`+`, bascule, fermeture), barre
+  d'adresse intelligente (URL directe ou recherche DuckDuckGo), favoris rapides,
+  vue **Mobile / PC**, **plein écran**, **clavier mobile** (IME) + raccourcis
+  clavier (`Ctrl+A/C/V/X/Z/Y`) et bouton **Coller**.
+- **Anti-pub & Anti-popups** (`🛡`) : bloque les régies et fenêtres surgissantes
+  tout en préservant la lecture vidéo.
+- **Détecteur de flux vidéo** : repère automatiquement les flux `.m3u8` (HLS),
+  `.mpd` (DASH) et `.mp4` chargés par la page (badge sur **⬇**) et permet de
+  choisir la qualité (`4K`, `2K`, `1080p`, `Audio MP3`, sous-titres) avant de
+  lancer la capture vers le profil actif.
+- **Sessions par profil & Mode privé** (`🕵️` / `🧹`) : conserve les connexions
+  (cookies/localStorage) par profil DownLL, avec mode privé ou effacement en un clic.
+- **Tor** (`Tor` + **🔄** nouvelle IP) et **mode HD + son** (720p H.264/AAC via Xvfb).
 
 **Activation** : activé automatiquement dès que l'accès est protégé (`AUTH_PIN=4566` par défaut, ou `AUTH_PASSWORD`). En Docker :
 

@@ -22,6 +22,7 @@ const auth = require('./lib/auth');
 const { createProfileStore } = require('./lib/profiles');
 const browser = require('./lib/browser');
 const hdBrowser = require('./lib/hd-browser');
+const { browserStatePath } = require('./lib/browser-utils');
 const torControl = require('./lib/tor-control');
 const { zip } = require('./lib/zip');
 
@@ -238,6 +239,7 @@ function youtubeArgs() {
 function sourceArgs(job) {
   const a = [...impersonateArgs(), ...youtubeArgs()];
   if (job.cookiesFile) a.push('--cookies', job.cookiesFile);
+  if (job.referer && isValidUrl(job.referer)) a.push('--referer', job.referer);
   if (job.proxy) a.push(...proxyArgsFor(job.id));
   return a;
 }
@@ -308,7 +310,7 @@ function runYtdlp(args, { timeoutMs = 0 } = {}) {
 // ---------------------------------------------------------------------------
 // Création d'un job (utilisé par l'API ET par le navigateur intégré)
 // ---------------------------------------------------------------------------
-function createJob({ url, quality = 'best', proxy = false, cookiesFile = null, subtitles = false, ownerId = 'default' }) {
+function createJob({ url, quality = 'best', proxy = false, cookiesFile = null, subtitles = false, ownerId = 'default', referer = null }) {
   const id = crypto.randomBytes(9).toString('hex');
   /** @type {Job} */
   const job = {
@@ -333,6 +335,7 @@ function createJob({ url, quality = 'best', proxy = false, cookiesFile = null, s
     proxy: !!proxy,
     subtitles: !!subtitles,
     cookiesFile,
+    referer: referer && isValidUrl(referer) ? referer : null,
     ownerId: profileStore.has(ownerId) ? ownerId : 'default',
     createdAt: Date.now(),
     readyAt: null,
@@ -1564,6 +1567,7 @@ app.delete('/api/profiles/:id', async (req, res) => {
     if (def && !def.passwordHash) profileStore.issueCookie(res, req, def);
     else profileStore.clearCookie(res, req);
   }
+  await fsp.rm(browserStatePath(MEDIA_DIR, id), { force: true }).catch(() => {});
   res.json({ ok: true });
 });
 
@@ -2257,6 +2261,8 @@ if (BROWSER_ENABLED) {
     proxy: CONFIGURED_PROXY,
     getProxy: getActiveProxy,
     tmpDir: TMP_DIR,
+    mediaDir: MEDIA_DIR,
+    resolveProfileId: (req) => profileStore.resolveFromRequest(req).id || 'default',
   };
   browserHandle = browser.setup(opts);
   if (HD_ENABLED) hdHandle = hdBrowser.setup(opts);
@@ -2272,7 +2278,7 @@ if (BROWSER_ENABLED) {
 } else if (auth.enabled() && !browser.available) {
   console.log('Navigateur intégré : indisponible (playwright non installé).');
 } else if (!auth.enabled()) {
-  console.log('Navigateur intégré : désactivé (nécessite AUTH_PASSWORD).');
+  console.log('Navigateur intégré : désactivé (nécessite AUTH_PIN / AUTH_PASSWORD).');
 }
 
 // ---------------------------------------------------------------------------

@@ -192,53 +192,91 @@
 
           <!-- ===================== VUE : NAVIGATEUR ===================== -->
           <div id="view-browser" class="view hidden">
-            <div class="bv-toolbar card">
-              <div class="bv-nav">
-                <button id="bvBack" class="bv-btn" type="button" title="Précédent">◀</button>
-                <button id="bvForward" class="bv-btn" type="button" title="Suivant">▶</button>
-                <button id="bvReload" class="bv-btn" type="button" title="Recharger">⟳</button>
+            <div id="bvShell" class="bv-shell">
+              <div class="bv-tabbar">
+                <div id="bvTabs" class="bv-tabs" role="tablist"></div>
+                <button id="bvTabAdd" class="bv-btn bv-tab-add" type="button" title="Nouvel onglet" aria-label="Nouvel onglet">+</button>
               </div>
-              <form id="bvForm" class="bv-address">
-                <input id="bvUrl" type="text" inputmode="url" autocomplete="off" placeholder="Adresse du site…" />
-              </form>
-              <select id="bvQuality" class="bv-quality" title="Qualité du flux">
-                <option value="auto">Auto</option>
-                <option value="high">Net</option>
-                <option value="low">Fluide</option>
-              </select>
-              <label id="bvTorRow" class="bv-tor hidden" title="Router le navigateur via Tor">
-                <input type="checkbox" id="bvTor" />
-                <span>Tor</span>
-              </label>
-              <button id="bvNewIp" class="bv-btn hidden" type="button" title="Nouvelle IP de sortie Tor">🔄</button>
-              <button id="bvHd" class="bv-btn hidden" type="button" title="HD + son (vidéo fluide)">HD</button>
-              <button id="bvKeyboard" class="bv-btn" type="button" title="Afficher le clavier">⌨</button>
-              <button id="bvDownload" class="btn primary bv-dl" type="button" title="Télécharger la page courante">
-                ⬇
-              </button>
-            </div>
-            <div class="bv-stage">
-              <canvas id="bvCanvas" tabindex="0"></canvas>
-              <!-- Mode HD : flux vidéo+son (MediaSource). Masqué tant qu'on est en SD. -->
-              <video id="bvVideo" class="hidden" playsinline></video>
-              <!-- Champ invisible : ouvre le clavier mobile et capte la saisie (IME). -->
-              <input
-                id="bvKeys"
-                class="bv-keys"
-                type="text"
-                autocomplete="off"
-                autocapitalize="off"
-                autocorrect="off"
-                spellcheck="false"
-                aria-hidden="true"
-                tabindex="-1"
-              />
-              <div id="bvStatus" class="bv-status">Tape une adresse ci-dessus pour démarrer.</div>
+              <div id="bvBookmarks" class="bv-bookmarks" aria-label="Favoris rapides"></div>
+              <div class="bv-toolbar card">
+                <div class="bv-nav">
+                  <button id="bvBack" class="bv-btn" type="button" title="Précédent">◀</button>
+                  <button id="bvForward" class="bv-btn" type="button" title="Suivant">▶</button>
+                  <button id="bvReload" class="bv-btn" type="button" title="Recharger">⟳</button>
+                </div>
+                <form id="bvForm" class="bv-address">
+                  <input id="bvUrl" type="text" inputmode="url" autocomplete="off" placeholder="Rechercher ou saisir une adresse…" />
+                  <button id="bvBookmarkBtn" class="bv-addr-btn" type="button" title="Épingler aux favoris" aria-label="Épingler aux favoris">☆</button>
+                </form>
+                <div class="bv-tools">
+                  <select id="bvQuality" class="bv-quality" title="Qualité du flux vidéo">
+                    <option value="auto">Auto</option>
+                    <option value="high">Net</option>
+                    <option value="low">Fluide</option>
+                  </select>
+                  <label id="bvTorRow" class="bv-tor hidden" title="Router le navigateur via Tor">
+                    <input type="checkbox" id="bvTor" />
+                    <span>Tor</span>
+                  </label>
+                  <button id="bvNewIp" class="bv-btn hidden" type="button" title="Nouvelle IP de sortie Tor">🔄</button>
+                  <button id="bvHd" class="bv-btn hidden" type="button" title="HD + son (vidéo fluide)">HD</button>
+                  <button id="bvAdblock" class="bv-btn active" type="button" aria-pressed="true" title="Bloqueur de pubs et popups">🛡</button>
+                  <button id="bvMobile" class="bv-btn" type="button" aria-pressed="false" title="Basculer vue Mobile / PC">📱</button>
+                  <button id="bvPrivate" class="bv-btn" type="button" aria-pressed="false" title="Mode privé (sans cookies enregistrés)">🕵️</button>
+                  <button id="bvClearCookies" class="bv-btn" type="button" title="Effacer les cookies de session">🧹</button>
+                  <button id="bvPaste" class="bv-btn" type="button" title="Coller le presse-papiers dans la page">📋</button>
+                  <button id="bvMute" class="bv-btn hidden" type="button" title="Couper / rétablir le son (HD)">🔊</button>
+                  <button id="bvKeyboard" class="bv-btn" type="button" title="Afficher le clavier">⌨</button>
+                  <button id="bvFullscreen" class="bv-btn" type="button" title="Plein écran">⛶</button>
+                  <div class="bv-dl-wrap">
+                    <button id="bvDownload" class="btn primary bv-dl" type="button" title="Télécharger la page ou un flux détecté">
+                      ⬇<span id="bvStreamBadge" class="bv-stream-badge hidden">0</span>
+                    </button>
+                    <div id="bvDlMenu" class="bv-dl-menu hidden" role="menu">
+                      <div class="bv-dl-row">
+                        <label for="bvDlQuality">Qualité</label>
+                        <select id="bvDlQuality" class="bv-dl-select">
+                          <option value="best">Meilleure (MP4)</option>
+                          <option value="2160">4K (2160p)</option>
+                          <option value="1440">2K (1440p)</option>
+                          <option value="1080">1080p</option>
+                          <option value="720">720p</option>
+                          <option value="480">480p</option>
+                          <option value="audio">Audio (MP3)</option>
+                        </select>
+                      </div>
+                      <label class="bv-dl-opt">
+                        <input type="checkbox" id="bvDlSubs" />
+                        <span>Avec sous-titres</span>
+                      </label>
+                      <button id="bvDlPage" class="btn primary bv-dl-page" type="button">⬇ Télécharger cette page</button>
+                      <div id="bvStreamList" class="bv-stream-list hidden"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="bv-stage">
+                <canvas id="bvCanvas" tabindex="0"></canvas>
+                <!-- Mode HD : flux vidéo+son (MediaSource). Masqué tant qu'on est en SD. -->
+                <video id="bvVideo" class="hidden" playsinline></video>
+                <!-- Champ invisible : ouvre le clavier mobile et capte la saisie (IME). -->
+                <input
+                  id="bvKeys"
+                  class="bv-keys"
+                  type="text"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  autocorrect="off"
+                  spellcheck="false"
+                  aria-hidden="true"
+                  tabindex="-1"
+                />
+                <div id="bvStatus" class="bv-status">Tape une adresse ci-dessus pour démarrer.</div>
+              </div>
             </div>
             <p class="bv-hint">
-              Navigue, connecte-toi / passe l'âge si besoin, puis <strong>⬇</strong> télécharge la vidéo
-              de la page (avec ta session). « Tor » = IP hors-France. Astuce : touche l'écran pour faire
-              apparaître le clavier.
+              Navigue, connecte-toi / passe l'âge si besoin, puis <strong>⬇</strong> télécharge la page
+              ou un flux détecté (avec ta session et le profil actif). Touche l'écran pour le clavier.
             </p>
           </div>
 

@@ -35,7 +35,7 @@ function checkSyntax() {
       count++;
     }
   }
-  console.log(`[1/6] Syntaxe JS OK (${count} fichiers)`);
+  console.log(`[1/7] Syntaxe JS OK (${count} fichiers)`);
 }
 
 // ---------------------------------------------------------------------------
@@ -54,6 +54,10 @@ function checkUiAndPlayerAssets() {
     'bvBack', 'bvForward', 'bvReload', 'bvForm', 'bvUrl', 'bvQuality',
     'bvTorRow', 'bvTor', 'bvNewIp', 'bvHd', 'bvKeyboard', 'bvDownload',
     'bvCanvas', 'bvVideo', 'bvKeys', 'bvStatus',
+    'bvShell', 'bvTabs', 'bvTabAdd', 'bvBookmarks', 'bvBookmarkBtn',
+    'bvAdblock', 'bvMobile', 'bvPrivate', 'bvClearCookies', 'bvPaste',
+    'bvMute', 'bvFullscreen', 'bvStreamBadge', 'bvDlMenu', 'bvDlQuality',
+    'bvDlSubs', 'bvDlPage', 'bvStreamList',
   ];
   for (const id of requiredIndexIds) {
     assert.ok(new RegExp(`id=["']${id}["']`).test(indexHtml), `ID manquant #${id} dans public/index.html`);
@@ -107,7 +111,14 @@ function checkUiAndPlayerAssets() {
   );
 
   const swJs = fs.readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');
-  assert.ok(swJs.includes('downll-v25') && swJs.includes("'/profile-ui.js'"), 'sw.js doit mettre à jour le cache');
+  assert.ok(swJs.includes('downll-v26') && swJs.includes("'/profile-ui.js'"), 'sw.js doit mettre à jour le cache');
+
+  const hdJs = fs.readFileSync(path.join(ROOT, 'lib', 'hd-browser.js'), 'utf8');
+  assert.ok(
+    hdJs.includes("case 'touch':") && hdJs.includes('session.profileDir') &&
+    hdJs.includes('tab-new') && hdJs.includes('tab-switch') && hdJs.includes('tab-close'),
+    'hd-browser.js doit supporter tactile, onglets et nettoyage profileDir'
+  );
 
   const genIconsJs = fs.readFileSync(path.join(ROOT, 'scripts', 'gen-icons.js'), 'utf8');
   assert.ok(!genIconsJs.includes('5b -> 7c'), 'gen-icons.js doit utiliser le thème sombre/rouge');
@@ -127,7 +138,42 @@ function checkUiAndPlayerAssets() {
     const txt = fs.readFileSync(path.join(ROOT, rel), 'utf8').toLowerCase();
     for (const hex of legacy) assert.ok(!txt.includes(hex), `Ancienne couleur ${hex} trouvée dans ${rel}`);
   }
-  console.log('[2/6] Intégrité UI, DOM & Player OK');
+  console.log('[2/7] Intégrité UI, DOM & Player OK');
+}
+
+function checkBrowserUtils() {
+  const bu = require('../lib/browser-utils');
+  assert.strictEqual(bu.resolveNavigationUrl('https://youtube.com/watch?v=1'), 'https://youtube.com/watch?v=1');
+  assert.strictEqual(bu.resolveNavigationUrl('vimeo.com/123'), 'https://vimeo.com/123');
+  assert.strictEqual(bu.resolveNavigationUrl('localhost:3000/tube'), 'http://localhost:3000/tube');
+  assert.strictEqual(
+    bu.resolveNavigationUrl('concert live hd'),
+    'https://duckduckgo.com/?q=concert%20live%20hd'
+  );
+
+  assert.strictEqual(bu.isBlockedAdRequest('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js'), true);
+  assert.strictEqual(bu.isBlockedAdRequest('https://popads.net/pop.js'), true);
+  assert.strictEqual(bu.isBlockedAdRequest('https://www.youtube.com/watch?v=abc'), false);
+  assert.strictEqual(bu.isBlockedAdRequest('https://rr1---sn.googlevideo.com/videoplayback'), false);
+
+  assert.strictEqual(bu.classifyMediaResponse('https://cdn.example.com/live/master.m3u8').kind, 'HLS');
+  assert.strictEqual(
+    bu.classifyMediaResponse('https://cdn.example.com/stream', 'application/dash+xml').kind,
+    'DASH'
+  );
+  assert.strictEqual(
+    bu.classifyMediaResponse('https://cdn.example.com/video.mp4', 'video/mp4', 2 * 1024 * 1024).kind,
+    'MP4'
+  );
+  assert.strictEqual(bu.classifyMediaResponse('https://cdn.example.com/seg1.ts', 'video/mp2t', 500000), null);
+  assert.strictEqual(
+    bu.classifyMediaResponse('https://rr1.googlevideo.com/videoplayback?itag=18', 'video/mp4', 9000000),
+    null
+  );
+  assert.strictEqual(bu.torProxyFor('socks5h://user:pw@tor:9050').server, 'socks5://tor:9050');
+  assert.ok(bu.toNetscape([{ domain: '.example.com', path: '/', secure: true, expires: 123, name: 'sid', value: 'abc' }]).includes('sid\tabc'));
+  assert.ok(bu.browserStatePath('/data/media', 'p_abc../123').endsWith(path.join('browser-sessions', 'p_abc123.json')));
+  console.log('[3/7] Utilitaires navigateur (recherche, adblock, sniffer, cookies) OK');
 }
 
 // ---------------------------------------------------------------------------
@@ -342,7 +388,7 @@ async function testTubeAndQuota() {
     assert.strictEqual((await req(PORT, '/tube')).status, 404);
     assert.strictEqual((await req(PORT, '/api/tube/videos')).status, 404);
 
-    console.log('[3/6] Tube, Range, Rename, Upload & Quota OK');
+    console.log('[4/7] Tube, Range, Rename, Upload & Quota OK');
   } finally {
     await stopServer(child);
     fs.rmSync(tmpBase, { recursive: true, force: true });
@@ -489,7 +535,7 @@ async function testTorBatchAndAuth() {
       assert.strictEqual(r.json.error, 'Aucune URL valide.', `Qualité ${q} refusée`);
     }
 
-    console.log('[4/6] Tor SOCKS5 tunnel, Exit IP, Auth Secure cookie, SSRF & Batch OK');
+    console.log('[5/7] Tor SOCKS5 tunnel, Exit IP, Auth Secure cookie, SSRF & Batch OK');
   } finally {
     await stopServer(child);
     try { socksServer.close(); } catch {}
@@ -717,7 +763,7 @@ async function testDefaultPinAndProfiles() {
       200
     );
 
-    console.log('[5/6] PIN 4566, En-têtes sécurité, Profils, Partage, Bulk & SRT OK');
+    console.log('[6/7] PIN 4566, En-têtes sécurité, Profils, Partage, Bulk & SRT OK');
   } finally {
     await stopServer(child);
     fs.rmSync(tmpBase, { recursive: true, force: true });
@@ -727,8 +773,9 @@ async function testDefaultPinAndProfiles() {
 (async () => {
   checkSyntax();
   checkUiAndPlayerAssets();
+  checkBrowserUtils();
   await testTubeAndQuota();
   await testTorBatchAndAuth();
   await testDefaultPinAndProfiles();
-  console.log('[6/6] ALL_NPM_TESTS_PASSED');
+  console.log('[7/7] ALL_NPM_TESTS_PASSED');
 })();
