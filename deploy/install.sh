@@ -59,7 +59,8 @@ fi
 echo "==> 5/7  Dépendances Node + icônes…"
 cd "$APP_DIR"
 npm install --omit=dev
-chown -R "$SERVICE_USER":"$SERVICE_USER" "$APP_DIR"
+mkdir -p /var/lib/downll/media
+chown -R "$SERVICE_USER":"$SERVICE_USER" "$APP_DIR" /var/lib/downll
 
 echo "==> 6/7  Service systemd…"
 sed \
@@ -67,6 +68,22 @@ sed \
   -e "s#ExecStart=/usr/bin/node#ExecStart=${NODE_BIN}#" \
   -e "s#^Environment=PORT=3000#Environment=PORT=${PORT}#" \
   deploy/downll.service > /etc/systemd/system/downll.service
+
+# Optionnel : installe et configure Tor local (INSTALL_TOR=0 pour ignorer).
+INSTALL_TOR="${INSTALL_TOR:-1}"
+if [[ "$INSTALL_TOR" = "1" ]]; then
+  echo "    Installation et configuration de Tor…"
+  apt-get install -y --no-install-recommends tor || true
+  if command -v tor >/dev/null 2>&1; then
+    TOR_PASS="${TOR_CONTROL_PASSWORD:-$(head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20)}"
+    TOR_HASH="$(tor --hash-password "$TOR_PASS" 2>/dev/null | tail -n 1 || true)"
+    if [[ -n "$TOR_HASH" ]] && ! grep -q '^ControlPort' /etc/tor/torrc 2>/dev/null; then
+      printf '\nControlPort 127.0.0.1:9051\nHashedControlPassword %s\n' "$TOR_HASH" >> /etc/tor/torrc
+    fi
+    systemctl enable --now tor || true
+    sed -i "/^\[Install\]/i Environment=PROXY=socks5h://127.0.0.1:9050\nEnvironment=TOR_CONTROL=127.0.0.1:9051\nEnvironment=TOR_CONTROL_PASSWORD=${TOR_PASS}" /etc/systemd/system/downll.service
+  fi
+fi
 
 systemctl daemon-reload
 systemctl enable --now downll

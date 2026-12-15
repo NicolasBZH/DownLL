@@ -10,9 +10,15 @@ function setStatus(text, kind) {
 // (config.js) quand l'extension a été téléchargée depuis DownLL.
 const getCfg = () =>
   new Promise((r) =>
-    chrome.storage.local.get(['url', 'token'], (s) => {
+    chrome.storage.local.get(['url', 'token', 'quality', 'tor', 'subs'], (s) => {
       const d = self.DOWNLL_DEFAULTS || {};
-      r({ url: s.url || d.url || '', token: s.token || d.token || '' });
+      r({
+        url: s.url || d.url || '',
+        token: s.token || d.token || '',
+        quality: s.quality || 'best',
+        tor: !!s.tor,
+        subs: !!s.subs,
+      });
     })
   );
 
@@ -83,10 +89,19 @@ $('dl').addEventListener('click', async () => {
   try {
     const headers = { 'Content-Type': 'application/json' };
     if (cfg.token) headers['x-downll-token'] = cfg.token; // requis seulement si l'auth est activée
+    const quality = $('quality') ? $('quality').value : 'best';
+    const proxy = $('tor') ? !!$('tor').checked : false;
+    const subtitles = $('subs') ? !!$('subs').checked : false;
     const res = await fetch(cfg.url.replace(/\/+$/, '') + '/api/download', {
       method: 'POST',
       headers,
-      body: JSON.stringify({ url: tab.url, cookies: toNetscape(cookies) }),
+      body: JSON.stringify({
+        url: tab.url,
+        quality,
+        proxy,
+        subtitles,
+        cookies: toNetscape(cookies),
+      }),
     });
     const d = await res.json().catch(() => ({}));
     if (res.ok && d.jobId) setStatus('✅ Téléchargement lancé sur DownLL !', 'ok');
@@ -101,7 +116,25 @@ $('dl').addEventListener('click', async () => {
   const c = await getCfg();
   $('url').value = c.url || '';
   $('token').value = c.token || '';
+  if ($('quality')) $('quality').value = c.quality || 'best';
+  if ($('tor')) $('tor').checked = !!c.tor;
+  if ($('subs')) $('subs').checked = !!c.subs;
 })();
+if ($('quality')) {
+  $('quality').addEventListener('change', () => {
+    chrome.storage.local.set({ quality: $('quality').value });
+  });
+}
+if ($('tor')) {
+  $('tor').addEventListener('change', () => {
+    chrome.storage.local.set({ tor: !!$('tor').checked });
+  });
+}
+if ($('subs')) {
+  $('subs').addEventListener('change', () => {
+    chrome.storage.local.set({ subs: !!$('subs').checked });
+  });
+}
 $('toggleCfg').addEventListener('click', (e) => {
   e.preventDefault();
   $('cfg').classList.toggle('hidden');

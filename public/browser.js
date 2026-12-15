@@ -405,7 +405,13 @@
     hdBtn.addEventListener('click', () => setMode(mode === 'hd' ? 'sd' : 'hd'));
   }
   if (torToggle) {
-    torToggle.addEventListener('change', reconnectActive);
+    torToggle.addEventListener('change', async () => {
+      if (window.DownLLTor) {
+        const st = await window.DownLLTor.setEnabled(torToggle.checked, { silent: true });
+        torToggle.checked = !!st.enabled;
+      }
+      reconnectActive();
+    });
   }
 
   // --- Clavier (champ caché : clavier mobile + IME) ---------------------------
@@ -548,6 +554,15 @@
   document.addEventListener('downll:caps', (e) => {
     if (e.detail && e.detail.proxy) torRow.classList.remove('hidden');
     if (e.detail && e.detail.hd && hdBtn) hdBtn.classList.remove('hidden');
+  });
+  document.addEventListener('downll:tor', (e) => {
+    const st = e.detail || {};
+    if (torRow && (st.available || st.reachable)) torRow.classList.remove('hidden');
+    const next = !!st.enabled;
+    if (torToggle && torToggle.checked !== next) {
+      torToggle.checked = next;
+      if (connected) reconnectActive();
+    }
   });
   window.addEventListener('beforeunload', () => {
     leaving = true;

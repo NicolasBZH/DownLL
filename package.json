@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
+    "test": "node test/run.js",
     "icons": "node scripts/gen-icons.js",
     "postinstall": "node scripts/gen-icons.js"
   },

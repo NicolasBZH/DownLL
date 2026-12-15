@@ -70,13 +70,28 @@ function makeIcon(size) {
     buf[i + 3] = a;
   };
 
-  // Fond : dégradé vertical indigo -> violet.
+  // Fond sombre thème YouTube (#0f0f0f -> #181818).
   for (let y = 0; y < size; y++) {
     const t = y / size;
-    const r = Math.round(91 + (124 - 91) * t); // 5b -> 7c
-    const g = Math.round(140 + (58 - 140) * t); // 8c -> 3a
-    const b = Math.round(255 + (214 - 255) * t); // ff -> d6
-    for (let x = 0; x < size; x++) set(x, y, r, g, b, 255);
+    const v = Math.round(15 + (24 - 15) * t);
+    for (let x = 0; x < size; x++) set(x, y, v, v, v, 255);
+  }
+
+  const S = size;
+  // Pastille rouge arrondie (#ff0000) centrée.
+  const bx0 = Math.round(0.14 * S);
+  const by0 = Math.round(0.18 * S);
+  const bx1 = Math.round(0.86 * S);
+  const by1 = Math.round(0.82 * S);
+  const rad = Math.round(0.14 * S);
+  for (let y = by0; y < by1; y++) {
+    for (let x = bx0; x < bx1; x++) {
+      const cx = x < bx0 + rad ? bx0 + rad : x >= bx1 - rad ? bx1 - rad - 1 : x;
+      const cy = y < by0 + rad ? by0 + rad : y >= by1 - rad ? by1 - rad - 1 : y;
+      const dx = x - cx;
+      const dy = y - cy;
+      if (dx * dx + dy * dy <= rad * rad) set(x, y, 255, 0, 0, 255);
+    }
   }
 
   const fillRect = (x0, y0, x1, y1) => {
@@ -84,14 +99,13 @@ function makeIcon(size) {
       for (let x = Math.round(x0); x < Math.round(x1); x++) set(x, y, 255, 255, 255, 255);
   };
 
-  const S = size;
   // Hampe de la flèche.
-  fillRect(0.44 * S, 0.24 * S, 0.56 * S, 0.56 * S);
+  fillRect(0.45 * S, 0.29 * S, 0.55 * S, 0.53 * S);
   // Pointe (triangle vers le bas).
-  const apexY = 0.72 * S;
-  const topY = 0.5 * S;
-  const leftX = 0.33 * S;
-  const rightX = 0.67 * S;
+  const apexY = 0.67 * S;
+  const topY = 0.49 * S;
+  const leftX = 0.35 * S;
+  const rightX = 0.65 * S;
   const apexX = 0.5 * S;
   for (let y = Math.round(topY); y < Math.round(apexY); y++) {
     const tt = (y - topY) / (apexY - topY);
@@ -100,7 +114,7 @@ function makeIcon(size) {
     for (let x = Math.round(lx); x < Math.round(rx); x++) set(x, y, 255, 255, 255, 255);
   }
   // Bac (base horizontale).
-  fillRect(0.28 * S, 0.78 * S, 0.72 * S, 0.84 * S);
+  fillRect(0.32 * S, 0.70 * S, 0.68 * S, 0.75 * S);
 
   return encodePNG(size, size, buf);
 }

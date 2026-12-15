@@ -7,40 +7,98 @@
         width: 300px;
         margin: 0;
         padding: 14px;
-        font: 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        background: #171a35;
-        color: #eef1ff;
+        font: 14px "Roboto", "Arial", -apple-system, BlinkMacSystemFont, sans-serif;
+        background: #0f0f0f;
+        color: #f1f1f1;
       }
-      h1 { font-size: 15px; margin: 0 0 10px; }
+      h1 {
+        font-size: 16px;
+        margin: 0 0 12px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
       input {
         width: 100%;
-        padding: 8px;
+        padding: 8px 12px;
         margin: 4px 0 8px;
-        border-radius: 8px;
-        border: 1px solid #3a3f66;
-        background: #11142e;
-        color: #eef1ff;
+        border-radius: 18px;
+        border: 1px solid #303030;
+        background: #121212;
+        color: #f1f1f1;
         box-sizing: border-box;
+        outline: none;
+      }
+      input:focus, select:focus { border-color: #3ea6ff; }
+      select {
+        width: 100%;
+        padding: 8px 12px;
+        margin: 0 0 8px;
+        border-radius: 18px;
+        border: 1px solid #303030;
+        background: #212121;
+        color: #f1f1f1;
+        box-sizing: border-box;
+        outline: none;
+      }
+      .opts {
+        display: flex;
+        gap: 12px;
+        margin: 0 0 10px;
+        font-size: 13px;
+        color: #f1f1f1;
+      }
+      .opts label {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        cursor: pointer;
+      }
+      .opts input[type="checkbox"] {
+        width: auto;
+        margin: 0;
+        accent-color: #ff0000;
       }
       button {
         width: 100%;
-        padding: 10px;
+        padding: 10px 14px;
         border: 0;
-        border-radius: 8px;
-        background: #5b8cff;
+        border-radius: 999px;
+        background: #ff0000;
         color: #fff;
-        font-weight: 600;
+        font-weight: 500;
         cursor: pointer;
       }
-      button.sec { background: #242a52; }
-      .muted { color: #9aa3c7; font-size: 12px; }
+      button:hover { background: #cc0000; }
+      button.sec { background: #272727; border: 1px solid #303030; }
+      button.sec:hover { background: #3f3f3f; }
+      .muted { color: #aaaaaa; font-size: 12px; }
       #status { margin-top: 10px; font-size: 13px; min-height: 18px; }
       .hidden { display: none; }
-      a { color: #8fb0ff; }
+      a { color: #3ea6ff; }
     </style>
   </head>
   <body>
-    <h1>⬇ DownLL</h1>
+    <h1>
+      <svg viewBox="0 0 28 20" width="22" height="16" aria-hidden="true">
+        <path fill="#f00" d="M27.7 3.1c-.3-1.2-1.3-2.2-2.5-2.5C23-.1 14-.1 14-.1S5-.1 2.8.5C1.6.9.6 1.9.3 3.1 0 5.3 0 10 0 10s0 4.7.3 6.9c.3 1.2 1.3 2.2 2.5 2.5 2.2.6 11.2.6 11.2.6s9 0 11.2-.6c1.2-.3 2.2-1.3 2.5-2.5.3-2.2.3-6.9.3-6.9s0-4.7-.3-6.9z"/>
+        <path fill="#fff" d="M11.1 14.5L18.5 10 11.1 5.5v9z"/>
+      </svg>
+      <span>DownLL</span>
+    </h1>
+    <select id="quality" aria-label="Qualité">
+      <option value="best">Meilleure</option>
+      <option value="2160">4K (2160p)</option>
+      <option value="1440">2K (1440p)</option>
+      <option value="1080">1080p</option>
+      <option value="720">720p</option>
+      <option value="480">480p</option>
+      <option value="audio">Audio (MP3)</option>
+    </select>
+    <div class="opts">
+      <label><input type="checkbox" id="tor" /> Tor</label>
+      <label><input type="checkbox" id="subs" /> Sous-titres</label>
+    </div>
     <button id="dl">Télécharger cette page</button>
     <div id="status"></div>
     <div class="muted" style="margin-top: 10px"><a href="#" id="toggleCfg">Réglages ▾</a></div>

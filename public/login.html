@@ -3,73 +3,329 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#5b8cff" />
+    <meta name="theme-color" content="#0f0f0f" />
     <title>DownLL — Connexion</title>
     <style>
       * { box-sizing: border-box; }
       body {
-        margin: 0; min-height: 100vh; display: grid; place-items: center;
-        background: radial-gradient(1200px 600px at 50% -10%, #2a2f63 0%, #0f1226 55%);
-        color: #eef1ff;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        margin: 0;
+        min-height: 100vh;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        padding: 16px;
+        background: #0f0f0f;
+        color: #f1f1f1;
+        font-family: "Roboto", "Arial", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        -webkit-font-smoothing: antialiased;
       }
       .box {
-        width: min(360px, 92vw);
-        background: linear-gradient(180deg, #1d2142, #171a35);
-        border: 1px solid rgba(255, 255, 255, 0.06);
-        border-radius: 16px; padding: 24px; text-align: center;
+        width: min(360px, 100%);
+        background: #212121;
+        border: 1px solid #303030;
+        border-radius: 16px;
+        padding: 24px 20px 20px;
+        text-align: center;
       }
-      .logo {
-        width: 56px; height: 56px; margin: 0 auto 10px; display: grid; place-items: center;
-        font-size: 26px; border-radius: 18px;
-        background: linear-gradient(160deg, #5b8cff, #7c3ad6);
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        margin-bottom: 8px;
       }
-      h1 { margin: 0 0 4px; font-size: 22px; }
-      p { margin: 0 0 18px; color: #9aa3c7; font-size: 14px; }
-      input {
-        width: 100%; padding: 13px 15px; border-radius: 12px; font-size: 16px;
-        border: 1px solid rgba(255, 255, 255, 0.1); background: #11142e; color: #eef1ff; outline: none;
+      .brand-text {
+        font-size: 22px;
+        font-weight: 800;
+        letter-spacing: -1px;
+        font-family: "Arial Narrow", Roboto, Arial, sans-serif;
       }
-      input:focus { border-color: #5b8cff; box-shadow: 0 0 0 3px rgba(91, 140, 255, 0.25); }
-      button {
-        width: 100%; margin-top: 12px; padding: 13px; border: none; border-radius: 12px; cursor: pointer;
-        font-size: 16px; font-weight: 600; color: #fff;
-        background: linear-gradient(180deg, #5b8cff, #4571e6);
+      .subtitle {
+        margin: 0 0 18px;
+        color: #aaaaaa;
+        font-size: 14px;
       }
-      .err { margin-top: 12px; color: #ffd2d8; font-size: 14px; min-height: 18px; }
+      .hidden { display: none !important; }
+      .pin-dots {
+        display: flex;
+        justify-content: center;
+        gap: 16px;
+        margin: 0 auto 18px;
+      }
+      .pin-dot {
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        border: 2px solid #717171;
+        background: transparent;
+        transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+      }
+      .pin-dot.filled {
+        background: #ff0000;
+        border-color: #ff0000;
+        transform: scale(1.12);
+      }
+      @keyframes shake {
+        0%, 100% { transform: translateX(0); }
+        20% { transform: translateX(-8px); }
+        40% { transform: translateX(8px); }
+        60% { transform: translateX(-6px); }
+        80% { transform: translateX(6px); }
+      }
+      .pin-dots.shake {
+        animation: shake 0.34s ease;
+      }
+      .pin-dots.shake .pin-dot.filled {
+        background: #ff4e45;
+        border-color: #ff4e45;
+      }
+      .keypad {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+        max-width: 260px;
+        margin: 0 auto;
+      }
+      .key {
+        height: 54px;
+        border: 1px solid #303030;
+        border-radius: 14px;
+        background: #181818;
+        color: #f1f1f1;
+        font-size: 21px;
+        font-weight: 600;
+        cursor: pointer;
+        user-select: none;
+        touch-action: manipulation;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: background 0.12s, transform 0.08s;
+      }
+      .key:hover { background: #2c2c2c; }
+      .key:active { background: #3a3a3a; transform: scale(0.95); }
+      .key.action {
+        font-size: 18px;
+        color: #aaaaaa;
+        background: #141414;
+      }
+      .key.submit {
+        background: #ff0000;
+        border-color: #ff0000;
+        color: #fff;
+      }
+      .key.submit:hover { background: #cc0000; }
+      .pw-input {
+        width: 100%;
+        padding: 12px 16px;
+        border-radius: 20px;
+        font-size: 15px;
+        border: 1px solid #303030;
+        background: #121212;
+        color: #f1f1f1;
+        outline: none;
+      }
+      .pw-input:focus { border-color: #3ea6ff; }
+      .pw-input::placeholder { color: #888; }
+      .pw-btn {
+        width: 100%;
+        margin-top: 14px;
+        padding: 12px;
+        border: none;
+        border-radius: 999px;
+        cursor: pointer;
+        font-size: 15px;
+        font-weight: 500;
+        color: #fff;
+        background: #ff0000;
+      }
+      .pw-btn:hover { background: #cc0000; }
+      .mode-toggle {
+        margin-top: 14px;
+        background: none;
+        border: none;
+        color: #888888;
+        font-size: 12.5px;
+        cursor: pointer;
+        text-decoration: underline;
+        padding: 4px 8px;
+      }
+      .mode-toggle:hover { color: #f1f1f1; }
+      .err {
+        margin: 12px 0 0;
+        color: #ffb3b3;
+        font-size: 13.5px;
+        min-height: 18px;
+      }
     </style>
   </head>
   <body>
-    <form class="box" id="f">
-      <div class="logo" aria-hidden="true">⬇</div>
-      <h1>DownLL</h1>
-      <p>Accès protégé — entre le mot de passe.</p>
-      <input id="pw" type="password" placeholder="Mot de passe" autocomplete="current-password" autofocus />
-      <button type="submit">Se connecter</button>
+    <form class="box" id="f" autocomplete="off">
+      <div class="brand">
+        <svg viewBox="0 0 28 20" width="32" height="22" aria-hidden="true">
+          <path fill="#f00" d="M27.7 3.1c-.3-1.2-1.3-2.2-2.5-2.5C23-.1 14-.1 14-.1S5-.1 2.8.5C1.6.9.6 1.9.3 3.1 0 5.3 0 10 0 10s0 4.7.3 6.9c.3 1.2 1.3 2.2 2.5 2.5 2.2.6 11.2.6 11.2.6s9 0 11.2-.6c1.2-.3 2.2-1.3 2.5-2.5.3-2.2.3-6.9.3-6.9s0-4.7-.3-6.9z"/>
+          <path fill="#fff" d="M11.1 14.5L18.5 10 11.1 5.5v9z"/>
+        </svg>
+        <span class="brand-text">DownLL</span>
+      </div>
+      <p class="subtitle" id="subtitle">Entre le code PIN à 4 chiffres.</p>
+
+      <div id="pinSection">
+        <div class="pin-dots" id="pinDots" aria-label="Code PIN à 4 chiffres">
+          <span class="pin-dot"></span>
+          <span class="pin-dot"></span>
+          <span class="pin-dot"></span>
+          <span class="pin-dot"></span>
+        </div>
+        <div class="keypad" id="keypad" role="group" aria-label="Pavé numérique">
+          <button type="button" class="key" data-digit="1">1</button>
+          <button type="button" class="key" data-digit="2">2</button>
+          <button type="button" class="key" data-digit="3">3</button>
+          <button type="button" class="key" data-digit="4">4</button>
+          <button type="button" class="key" data-digit="5">5</button>
+          <button type="button" class="key" data-digit="6">6</button>
+          <button type="button" class="key" data-digit="7">7</button>
+          <button type="button" class="key" data-digit="8">8</button>
+          <button type="button" class="key" data-digit="9">9</button>
+          <button type="button" class="key action" id="keyBack" aria-label="Effacer">⌫</button>
+          <button type="button" class="key" data-digit="0">0</button>
+          <button type="submit" class="key submit" id="keyOk" aria-label="Valider">✓</button>
+        </div>
+      </div>
+
+      <div id="pwSection" class="hidden">
+        <input id="pw" class="pw-input" type="password" placeholder="Mot de passe" autocomplete="current-password" />
+        <button type="submit" class="pw-btn">Se connecter</button>
+      </div>
+
+      <button type="button" class="mode-toggle" id="modeToggle">Mot de passe texte</button>
       <p class="err" id="err" role="alert"></p>
     </form>
     <script>
-      const f = document.getElementById('f');
-      const err = document.getElementById('err');
-      f.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        err.textContent = '';
-        try {
-          const res = await fetch('/api/login', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ password: document.getElementById('pw').value }),
-          });
-          if (res.ok) {
-            location.replace('/');
-          } else {
-            const d = await res.json().catch(() => ({}));
-            err.textContent = d.error || 'Échec de la connexion.';
-          }
-        } catch {
-          err.textContent = 'Erreur réseau.';
+      (function () {
+        const f = document.getElementById('f');
+        const err = document.getElementById('err');
+        const subtitle = document.getElementById('subtitle');
+        const pinSection = document.getElementById('pinSection');
+        const pwSection = document.getElementById('pwSection');
+        const pinDots = document.getElementById('pinDots');
+        const dots = Array.from(pinDots.querySelectorAll('.pin-dot'));
+        const pwInput = document.getElementById('pw');
+        const modeToggle = document.getElementById('modeToggle');
+
+        let pin = '';
+        let textMode = false;
+        let busy = false;
+
+        function renderDots() {
+          dots.forEach((d, i) => d.classList.toggle('filled', i < pin.length));
         }
-      });
+
+        function setMode(useText) {
+          textMode = !!useText;
+          err.textContent = '';
+          if (textMode) {
+            pinSection.classList.add('hidden');
+            pwSection.classList.remove('hidden');
+            subtitle.textContent = 'Accès protégé — entre le mot de passe.';
+            modeToggle.textContent = 'Utiliser un code PIN (4 chiffres)';
+            pwInput.focus();
+          } else {
+            pwSection.classList.add('hidden');
+            pinSection.classList.remove('hidden');
+            subtitle.textContent = 'Entre le code PIN à 4 chiffres.';
+            modeToggle.textContent = 'Mot de passe texte';
+            pin = '';
+            renderDots();
+          }
+        }
+
+        async function doLogin(payload) {
+          if (busy) return;
+          busy = true;
+          err.textContent = '';
+          try {
+            const res = await fetch('/api/login', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+            if (res.ok) {
+              location.replace('/');
+              return;
+            }
+            const d = await res.json().catch(() => ({}));
+            err.textContent = d.error || 'Code incorrect.';
+            if (!textMode) {
+              pinDots.classList.remove('shake');
+              void pinDots.offsetWidth;
+              pinDots.classList.add('shake');
+              setTimeout(() => {
+                pin = '';
+                renderDots();
+                pinDots.classList.remove('shake');
+              }, 350);
+            }
+          } catch {
+            err.textContent = 'Erreur réseau.';
+          } finally {
+            busy = false;
+          }
+        }
+
+        function pushDigit(d) {
+          if (busy || textMode || pin.length >= 4) return;
+          pin += d;
+          err.textContent = '';
+          renderDots();
+          if (pin.length === 4) {
+            doLogin({ pin });
+          }
+        }
+
+        function popDigit() {
+          if (busy || textMode || !pin.length) return;
+          pin = pin.slice(0, -1);
+          renderDots();
+        }
+
+        document.querySelectorAll('.key[data-digit]').forEach((btn) => {
+          btn.addEventListener('click', () => pushDigit(btn.dataset.digit));
+        });
+        document.getElementById('keyBack').addEventListener('click', popDigit);
+
+        modeToggle.addEventListener('click', () => setMode(!textMode));
+
+        document.addEventListener('keydown', (e) => {
+          if (textMode) return;
+          if (/^[0-9]$/.test(e.key)) {
+            e.preventDefault();
+            pushDigit(e.key);
+          } else if (e.key === 'Backspace') {
+            e.preventDefault();
+            popDigit();
+          } else if (e.key === 'Escape') {
+            pin = '';
+            renderDots();
+          }
+        });
+
+        f.addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (textMode) {
+            doLogin({ password: pwInput.value });
+          } else if (pin.length > 0) {
+            doLogin({ pin });
+          }
+        });
+
+        fetch('/api/health')
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            if (d && d.pinMode === false) setMode(true);
+          })
+          .catch(() => {});
+      })();
     </script>
   </body>
 </html>

@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#5b8cff" />
+    <meta name="theme-color" content="#0f0f0f" />
     <meta name="description" content="Télécharge des vidéos en MP4 via yt-dlp." />
     <link rel="manifest" href="/manifest.json" />
     <link rel="icon" href="/icons/icon-192.png" />
@@ -11,173 +11,262 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>DownLL — Téléchargeur vidéo</title>
+    <link rel="stylesheet" href="/tube.css" />
     <link rel="stylesheet" href="/style.css" />
   </head>
-  <body>
-    <!-- ===================== MENU (barre supérieure) ===================== -->
-    <header class="topbar">
-      <div class="topbar-brand">
-        <span class="topbar-logo" aria-hidden="true">⬇</span>
-        <span>DownLL</span>
-      </div>
-      <nav class="topbar-nav" id="menu">
-        <button class="menu-item active" data-view="dl" id="tabDl" type="button">⬇ Téléchargeur</button>
-        <button class="menu-item hidden" data-view="browser" id="tabBrowser" type="button">🌐 Navigateur</button>
-      </nav>
-      <button class="menu-logout hidden" id="logout" type="button" title="Se déconnecter" aria-label="Se déconnecter">⎋</button>
+  <body class="tube">
+    <!-- ===================== BARRE DU HAUT (alignée sur /tube) ===================== -->
+    <header class="yt-topbar">
+      <button id="ytMenuBtn" class="yt-icon-btn" type="button" aria-label="Menu">
+        <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M3 6h18v2H3V6zm0 5h18v2H3v-2zm0 5h18v2H3v-2z"/></svg>
+      </button>
+      <a class="yt-logo" href="/" title="DownLL">
+        <span class="yt-logo-icon" aria-hidden="true">
+          <svg viewBox="0 0 28 20" width="28" height="20"><path fill="#f00" d="M27.7 3.1c-.3-1.2-1.3-2.2-2.5-2.5C23-.1 14-.1 14-.1S5-.1 2.8.5C1.6.9.6 1.9.3 3.1 0 5.3 0 10 0 10s0 4.7.3 6.9c.3 1.2 1.3 2.2 2.5 2.5 2.2.6 11.2.6 11.2.6s9 0 11.2-.6c1.2-.3 2.2-1.3 2.5-2.5.3-2.2.3-6.9.3-6.9s0-4.7-.3-6.9z"/><path fill="#fff" d="M11.1 14.5L18.5 10 11.1 5.5v9z"/></svg>
+        </span>
+        <span class="yt-logo-text">DownLL</span>
+      </a>
+      <div class="yt-spacer" style="flex:1"></div>
+      <button id="torBtn" class="yt-tor-btn" type="button" aria-pressed="false" title="Basculer Tor">
+        <span class="yt-tor-dot" aria-hidden="true"></span>
+        <span class="yt-tor-label">Tor : OFF</span>
+      </button>
+      <button id="torNewIpBtn" class="yt-icon-btn hidden" type="button" title="Nouvelle IP Tor" aria-label="Nouvelle IP Tor">
+        <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M17.65 6.35A7.95 7.95 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+      </button>
+      <button id="profileBtn" class="yt-profile-btn" type="button" title="Profil"></button>
+      <button class="yt-icon-btn hidden" id="logout" type="button" title="Se déconnecter" aria-label="Se déconnecter">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M17 7l-1.4 1.4 2.6 2.6H9v2h9.2l-2.6 2.6L17 17l5-5-5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"/></svg>
+      </button>
     </header>
 
-    <main class="app">
-      <!-- ===================== VUE : TÉLÉCHARGEUR ===================== -->
-      <div id="view-dl" class="view">
-        <header class="hero">
-          <div class="logo" aria-hidden="true">⬇</div>
-          <h1>DownLL</h1>
-          <p class="tagline">Colle un lien, récupère la vidéo en MP4.</p>
-        </header>
+    <div class="yt-shell">
+      <!-- ===================== BARRE LATÉRALE ===================== -->
+      <nav id="ytSidebar" class="yt-sidebar">
+        <a class="yt-side-item hidden" id="tabTube" href="/tube" title="Mes vidéos (façon YouTube)">
+          <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M4 10v10h5v-6h6v6h5V10l-8-7-8 7z"/></svg>
+          <span>Accueil</span>
+        </a>
+        <button class="yt-side-item active" data-view="dl" id="tabDl" type="button">
+          <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 3v10.6l3.3-3.3 1.4 1.4L12 17 7.3 11.7l1.4-1.4L12 13.6V3zM5 19h14v2H5v-2z"/></svg>
+          <span>Téléchargeur</span>
+        </button>
+        <button class="yt-side-item hidden" data-view="browser" id="tabBrowser" type="button">
+          <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.9 6h-3a15.3 15.3 0 0 0-1.4-3.6A8 8 0 0 1 18.9 8zM12 4.1c.8 1.2 1.5 2.5 1.9 3.9h-3.8c.4-1.4 1.1-2.7 1.9-3.9zM4.3 14a8.2 8.2 0 0 1 0-4h3.4a16.5 16.5 0 0 0 0 4H4.3zm.8 2h3a15.3 15.3 0 0 0 1.4 3.6A8 8 0 0 1 5.1 16zm3-8h-3a8 8 0 0 1 4.4-3.6A15.3 15.3 0 0 0 8.1 8zm3.9 11.9c-.8-1.2-1.5-2.5-1.9-3.9h3.8c-.4 1.4-1.1 2.7-1.9 3.9zM14.3 14H9.7a14.4 14.4 0 0 1 0-4h4.6a14.4 14.4 0 0 1 0 4zm.2 5.6A15.3 15.3 0 0 0 15.9 16h3a8 8 0 0 1-4.4 3.6zM16.3 14a16.5 16.5 0 0 0 0-4h3.4a8.2 8.2 0 0 1 0 4h-3.4z"/></svg>
+          <span>Navigateur</span>
+        </button>
+      </nav>
+      <div id="ytSidebarBg" class="yt-sidebar-bg hidden"></div>
 
-        <form id="form" class="card" autocomplete="off">
-          <label class="field">
-            <span class="sr-only">Lien de la vidéo</span>
-            <input
-              id="url"
-              type="url"
-              inputmode="url"
-              placeholder="https://… (YouTube, Vimeo, X, TikTok…)"
-              required
-            />
-          </label>
-          <label id="proxyRow" class="proxy-row hidden">
-            <input type="checkbox" id="proxyToggle" />
-            <span>Via Tor — autre IP, plus lent (utile si l'accès est bloqué)</span>
-          </label>
+      <main class="yt-main app-main">
+        <div class="app">
+          <!-- ===================== VUE : TÉLÉCHARGEUR ===================== -->
+          <div id="view-dl" class="view">
+            <header class="hero">
+              <h1>Télécharger une vidéo</h1>
+              <p class="tagline">Colle un lien, récupère la vidéo en MP4 ou regarde-la dans Tube.</p>
+            </header>
 
-          <button id="analyze" type="submit" class="btn primary">Analyser</button>
-        </form>
+            <form id="form" class="card" autocomplete="off">
+              <label class="field">
+                <span class="sr-only">Lien de la vidéo</span>
+                <div class="url-field-wrap">
+                  <input
+                    id="url"
+                    type="url"
+                    inputmode="url"
+                    placeholder="https://… (YouTube, Vimeo, X, TikTok…)"
+                    required
+                  />
+                  <button id="clearUrlBtn" class="url-clear-btn hidden" type="button" title="Effacer" aria-label="Effacer">✕</button>
+                  <button id="pasteBtn" class="url-paste-btn" type="button" title="Coller depuis le presse-papiers">Coller</button>
+                </div>
+              </label>
+              <label id="proxyRow" class="proxy-row hidden">
+                <input type="checkbox" id="proxyToggle" />
+                <span>Via Tor — autre IP, plus lent (utile si l'accès est bloqué)</span>
+              </label>
+              <label id="playlistRow" class="proxy-row">
+                <input type="checkbox" id="playlistToggle" />
+                <span>Analyser comme playlist (plusieurs vidéos)</span>
+              </label>
 
-        <section id="result" class="card result hidden" aria-live="polite">
-          <div class="media">
-            <img id="thumb" alt="" />
-            <div class="meta">
-              <h2 id="title"></h2>
-              <p id="sub" class="sub"></p>
+              <button id="analyze" type="submit" class="btn primary">Analyser</button>
+            </form>
+
+            <button id="batchToggleBtn" type="button" class="btn ghost">📋 Plusieurs liens</button>
+            <section id="batchCard" class="card hidden" aria-label="Téléchargement par lot">
+              <label class="field">
+                <span class="sr-only">Liste d'URLs</span>
+                <textarea id="batchUrls" class="batch-textarea" rows="4" placeholder="Une URL par ligne…"></textarea>
+              </label>
+              <div class="batch-row">
+                <select id="batchQuality" class="batch-select" aria-label="Qualité du lot">
+                  <option value="best">Meilleure (MP4)</option>
+                  <option value="2160">4K (2160p)</option>
+                  <option value="1440">2K (1440p)</option>
+                  <option value="1080">1080p</option>
+                  <option value="720">720p</option>
+                  <option value="480">480p</option>
+                  <option value="audio">Audio (MP3)</option>
+                </select>
+                <button id="batchStart" type="button" class="btn primary">Tout télécharger</button>
+              </div>
+            </section>
+
+            <section id="result" class="card result hidden" aria-live="polite">
+              <div class="media">
+                <img id="thumb" alt="" />
+                <div class="meta">
+                  <h2 id="title"></h2>
+                  <p id="sub" class="sub"></p>
+                </div>
+              </div>
+
+              <div class="quality">
+                <span class="quality-label">Qualité</span>
+                <div id="qualities" class="chips"></div>
+              </div>
+
+              <label id="subsRow" class="proxy-row">
+                <input type="checkbox" id="subsToggle" />
+                <span>Inclure les sous-titres (FR / EN)</span>
+              </label>
+
+              <button id="download" type="button" class="btn primary">Télécharger</button>
+              <button id="saveToTube" type="button" class="btn ghost hidden">▶ Regarder dans Tube</button>
+
+              <div id="progress" class="progress hidden">
+                <div class="bar"><div id="barFill" class="bar-fill"></div></div>
+                <p id="progressText" class="progress-text"></p>
+                <button id="cancel" type="button" class="btn ghost hidden">Annuler</button>
+              </div>
+
+              <a id="getfile" class="btn success hidden" download>⬇ Enregistrer le fichier</a>
+              <a id="watchInTube" class="btn primary hidden" href="#">▶ Regarder dans Tube</a>
+            </section>
+
+            <p id="error" class="error hidden" role="alert"></p>
+
+            <!-- Liste live de tous les téléchargements serveur (extension incluse). -->
+            <section id="downloads" class="card downloads hidden" aria-live="polite">
+              <div class="downloads-head">
+                <h2>Téléchargements en cours</h2>
+                <div style="display:flex;gap:6px">
+                  <button id="dlClear" class="btn ghost dl-refresh" type="button" title="Effacer terminés et erreurs">🧹</button>
+                  <button id="dlRefresh" class="btn ghost dl-refresh" type="button" title="Rafraîchir">⟳</button>
+                </div>
+              </div>
+              <ul id="dlList" class="dl-list"></ul>
+            </section>
+
+            <button id="install" class="btn ghost hidden">📲 Installer l'application</button>
+
+            <button id="extBtn" class="btn ghost hidden">🧩 Ajouter l'extension navigateur</button>
+            <div
+              id="extHint"
+              class="ioshint hidden"
+              style="flex-direction: column; align-items: stretch; text-align: left"
+            >
+              <p style="margin: 0 0 8px">
+                Pour les vidéos <strong>à restriction d'âge / derrière login</strong> : télécharge
+                l'extension (déjà réglée avec ton serveur + jeton), décompresse-la, puis dans
+                <strong>chrome://extensions</strong> → <strong>Mode développeur</strong> →
+                <strong>« Charger l'extension non empaquetée »</strong> → choisis le dossier décompressé.
+              </p>
+              <a class="btn primary" href="/api/extension.zip" download>📦 Télécharger l'extension</a>
+            </div>
+
+            <div id="iosHint" class="ioshint hidden">
+              <span class="ioshint-icon" aria-hidden="true">📲</span>
+              <p>
+                Pour installer sur iPhone/iPad : appuie sur <strong>Partager</strong>
+                <span aria-hidden="true">（⬆️）</span> puis
+                <strong>« Sur l'écran d'accueil »</strong>.
+              </p>
+              <button id="iosHintClose" type="button" class="ioshint-close" aria-label="Fermer">
+                ✕
+              </button>
             </div>
           </div>
 
-          <div class="quality">
-            <span class="quality-label">Qualité</span>
-            <div id="qualities" class="chips"></div>
+          <!-- ===================== VUE : NAVIGATEUR ===================== -->
+          <div id="view-browser" class="view hidden">
+            <div class="bv-toolbar card">
+              <div class="bv-nav">
+                <button id="bvBack" class="bv-btn" type="button" title="Précédent">◀</button>
+                <button id="bvForward" class="bv-btn" type="button" title="Suivant">▶</button>
+                <button id="bvReload" class="bv-btn" type="button" title="Recharger">⟳</button>
+              </div>
+              <form id="bvForm" class="bv-address">
+                <input id="bvUrl" type="text" inputmode="url" autocomplete="off" placeholder="Adresse du site…" />
+              </form>
+              <select id="bvQuality" class="bv-quality" title="Qualité du flux">
+                <option value="auto">Auto</option>
+                <option value="high">Net</option>
+                <option value="low">Fluide</option>
+              </select>
+              <label id="bvTorRow" class="bv-tor hidden" title="Router le navigateur via Tor">
+                <input type="checkbox" id="bvTor" />
+                <span>Tor</span>
+              </label>
+              <button id="bvNewIp" class="bv-btn hidden" type="button" title="Nouvelle IP de sortie Tor">🔄</button>
+              <button id="bvHd" class="bv-btn hidden" type="button" title="HD + son (vidéo fluide)">HD</button>
+              <button id="bvKeyboard" class="bv-btn" type="button" title="Afficher le clavier">⌨</button>
+              <button id="bvDownload" class="btn primary bv-dl" type="button" title="Télécharger la page courante">
+                ⬇
+              </button>
+            </div>
+            <div class="bv-stage">
+              <canvas id="bvCanvas" tabindex="0"></canvas>
+              <!-- Mode HD : flux vidéo+son (MediaSource). Masqué tant qu'on est en SD. -->
+              <video id="bvVideo" class="hidden" playsinline></video>
+              <!-- Champ invisible : ouvre le clavier mobile et capte la saisie (IME). -->
+              <input
+                id="bvKeys"
+                class="bv-keys"
+                type="text"
+                autocomplete="off"
+                autocapitalize="off"
+                autocorrect="off"
+                spellcheck="false"
+                aria-hidden="true"
+                tabindex="-1"
+              />
+              <div id="bvStatus" class="bv-status">Tape une adresse ci-dessus pour démarrer.</div>
+            </div>
+            <p class="bv-hint">
+              Navigue, connecte-toi / passe l'âge si besoin, puis <strong>⬇</strong> télécharge la vidéo
+              de la page (avec ta session). « Tor » = IP hors-France. Astuce : touche l'écran pour faire
+              apparaître le clavier.
+            </p>
           </div>
 
-          <button id="download" type="button" class="btn primary">Télécharger</button>
-
-          <div id="progress" class="progress hidden">
-            <div class="bar"><div id="barFill" class="bar-fill"></div></div>
-            <p id="progressText" class="progress-text"></p>
-            <button id="cancel" type="button" class="btn ghost hidden">Annuler</button>
-          </div>
-
-          <a id="getfile" class="btn success hidden" download>⬇ Enregistrer le fichier</a>
-        </section>
-
-        <p id="error" class="error hidden" role="alert"></p>
-
-        <!-- Liste live de tous les téléchargements serveur (extension incluse). -->
-        <section id="downloads" class="card downloads hidden" aria-live="polite">
-          <div class="downloads-head">
-            <h2>Téléchargements en cours</h2>
-            <button id="dlRefresh" class="btn ghost dl-refresh" type="button" title="Rafraîchir">⟳</button>
-          </div>
-          <ul id="dlList" class="dl-list"></ul>
-        </section>
-
-        <button id="install" class="btn ghost hidden">📲 Installer l'application</button>
-
-        <button id="extBtn" class="btn ghost hidden">🧩 Ajouter l'extension navigateur</button>
-        <div
-          id="extHint"
-          class="ioshint hidden"
-          style="flex-direction: column; align-items: stretch; text-align: left"
-        >
-          <p style="margin: 0 0 8px">
-            Pour les vidéos <strong>à restriction d'âge / derrière login</strong> : télécharge
-            l'extension (déjà réglée avec ton serveur + jeton), décompresse-la, puis dans
-            <strong>chrome://extensions</strong> → <strong>Mode développeur</strong> →
-            <strong>« Charger l'extension non empaquetée »</strong> → choisis le dossier décompressé.
-          </p>
-          <a class="btn primary" href="/api/extension.zip" download>📦 Télécharger l'extension</a>
+          <footer class="foot">
+            <p>Respecte les droits d'auteur et les conditions des plateformes.</p>
+          </footer>
         </div>
+      </main>
+    </div>
 
-        <div id="iosHint" class="ioshint hidden">
-          <span class="ioshint-icon" aria-hidden="true">📲</span>
-          <p>
-            Pour installer sur iPhone/iPad : appuie sur <strong>Partager</strong>
-            <span aria-hidden="true">（⬆️）</span> puis
-            <strong>« Sur l'écran d'accueil »</strong>.
-          </p>
-          <button id="iosHintClose" type="button" class="ioshint-close" aria-label="Fermer">
-            ✕
-          </button>
-        </div>
-      </div>
+    <nav class="yt-bottom-nav" aria-label="Navigation mobile">
+      <a class="yt-bnav-item hidden" id="bnavTube" href="/tube">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M4 10v10h5v-6h6v6h5V10l-8-7-8 7z"/></svg>
+        <span>Tube</span>
+      </a>
+      <button class="yt-bnav-item active" id="bnavDl" type="button">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 3v10.6l3.3-3.3 1.4 1.4L12 17 7.3 11.7l1.4-1.4L12 13.6V3zM5 19h14v2H5v-2z"/></svg>
+        <span>Télécharger</span>
+        <span id="bnavDlBadge" class="yt-bnav-badge hidden"></span>
+      </button>
+      <button class="yt-bnav-item hidden" id="bnavBrowser" type="button">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.9 6h-3a15.3 15.3 0 0 0-1.4-3.6A8 8 0 0 1 18.9 8zM12 4.1c.8 1.2 1.5 2.5 1.9 3.9h-3.8c.4-1.4 1.1-2.7 1.9-3.9zM4.3 14a8.2 8.2 0 0 1 0-4h3.4a16.5 16.5 0 0 0 0 4H4.3zm.8 2h3a15.3 15.3 0 0 0 1.4 3.6A8 8 0 0 1 5.1 16zm3-8h-3a8 8 0 0 1 4.4-3.6A15.3 15.3 0 0 0 8.1 8zm3.9 11.9c-.8-1.2-1.5-2.5-1.9-3.9h3.8c-.4 1.4-1.1 2.7-1.9 3.9zM14.3 14H9.7a14.4 14.4 0 0 1 0-4h4.6a14.4 14.4 0 0 1 0 4zm.2 5.6A15.3 15.3 0 0 0 15.9 16h3a8 8 0 0 1-4.4 3.6zM16.3 14a16.5 16.5 0 0 0 0-4h3.4a8.2 8.2 0 0 1 0 4h-3.4z"/></svg>
+        <span>Navigateur</span>
+      </button>
+    </nav>
 
-      <!-- ===================== VUE : NAVIGATEUR ===================== -->
-      <div id="view-browser" class="view hidden">
-        <div class="bv-toolbar card">
-          <div class="bv-nav">
-            <button id="bvBack" class="bv-btn" type="button" title="Précédent">◀</button>
-            <button id="bvForward" class="bv-btn" type="button" title="Suivant">▶</button>
-            <button id="bvReload" class="bv-btn" type="button" title="Recharger">⟳</button>
-          </div>
-          <form id="bvForm" class="bv-address">
-            <input id="bvUrl" type="text" inputmode="url" autocomplete="off" placeholder="Adresse du site…" />
-          </form>
-          <select id="bvQuality" class="bv-quality" title="Qualité du flux">
-            <option value="auto">Auto</option>
-            <option value="high">Net</option>
-            <option value="low">Fluide</option>
-          </select>
-          <label id="bvTorRow" class="bv-tor hidden" title="Router le navigateur via Tor">
-            <input type="checkbox" id="bvTor" />
-            <span>Tor</span>
-          </label>
-          <button id="bvNewIp" class="bv-btn hidden" type="button" title="Nouvelle IP de sortie Tor">🔄</button>
-          <button id="bvHd" class="bv-btn hidden" type="button" title="HD + son (vidéo fluide)">HD</button>
-          <button id="bvKeyboard" class="bv-btn" type="button" title="Afficher le clavier">⌨</button>
-          <button id="bvDownload" class="btn primary bv-dl" type="button" title="Télécharger la page courante">
-            ⬇
-          </button>
-        </div>
-        <div class="bv-stage">
-          <canvas id="bvCanvas" tabindex="0"></canvas>
-          <!-- Mode HD : flux vidéo+son (MediaSource). Masqué tant qu'on est en SD. -->
-          <video id="bvVideo" class="hidden" playsinline></video>
-          <!-- Champ invisible : ouvre le clavier mobile et capte la saisie (IME). -->
-          <input
-            id="bvKeys"
-            class="bv-keys"
-            type="text"
-            autocomplete="off"
-            autocapitalize="off"
-            autocorrect="off"
-            spellcheck="false"
-            aria-hidden="true"
-            tabindex="-1"
-          />
-          <div id="bvStatus" class="bv-status">Tape une adresse ci-dessus pour démarrer.</div>
-        </div>
-        <p class="bv-hint">
-          Navigue, connecte-toi / passe l'âge si besoin, puis <strong>⬇</strong> télécharge la vidéo
-          de la page (avec ta session). « Tor » = IP hors-France. Astuce : touche l'écran pour faire
-          apparaître le clavier.
-        </p>
-      </div>
-
-      <footer class="foot">
-        <p>Respecte les droits d'auteur et les conditions des plateformes.</p>
-      </footer>
-    </main>
-
+    <script src="/tor-ui.js"></script>
+    <script src="/profile-ui.js"></script>
     <script src="/app.js"></script>
     <script src="/browser.js"></script>
   </body>

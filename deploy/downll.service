@@ -17,7 +17,14 @@ Environment=PORT=3000
 Environment=TRUST_PROXY=1
 Environment=TMP_DIR=/tmp/downll
 Environment=HOME=/tmp
+StateDirectory=downll
+Environment=MEDIA_DIR=/var/lib/downll/media
 Environment=MAX_CONCURRENT=3
+# Code PIN à 4 chiffres par défaut : 4566 (AUTH_PIN=off pour désactiver).
+Environment=AUTH_PIN=4566
+# Quota disque de la bibliothèque Tube en Go (0 = illimité) et Tor au démarrage (0/1) :
+# Environment=MAX_MEDIA_GB=0
+# Environment=TOR_DEFAULT=0
 # Impersonation TLS « navigateur » (curl_cffi installé par install.sh).
 # Contourne les blocages anti-bot type « HTTP 410 Gone ». Vider pour désactiver.
 Environment=IMPERSONATE=chrome

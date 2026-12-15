@@ -16,7 +16,7 @@ USER tor
 EXPOSE 9050 9051
 
 # Le démarrage de Tor (bootstrap des circuits) prend quelques secondes.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+HEALTHCHECK --interval=5s --timeout=3s --start-period=10s --retries=12 \
   CMD nc -z 127.0.0.1 9050 || exit 1
 
 CMD ["/usr/local/bin/start.sh"]

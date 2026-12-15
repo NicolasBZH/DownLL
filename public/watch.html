@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f0f0f" />
+    <title>DownLL Tube</title>
+    <link rel="stylesheet" href="/tube.css" />
+    <link rel="icon" href="/icons/icon-192.png" />
+  </head>
+  <body class="tube-watch">
+    <!-- Barre du haut façon YouTube -->
+    <header class="yt-topbar">
+      <button id="ytMenuBtn" class="yt-icon-btn" type="button" aria-label="Menu">
+        <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M3 6h18v2H3V6zm0 5h18v2H3v-2zm0 5h18v2H3v-2z"/></svg>
+      </button>
+      <a class="yt-logo" href="/tube" title="Retour à la bibliothèque">
+        <span class="yt-logo-icon" aria-hidden="true">
+          <svg viewBox="0 0 28 20" width="28" height="20"><path fill="#f00" d="M27.7 3.1c-.3-1.2-1.3-2.2-2.5-2.5C23-.1 14-.1 14-.1S5-.1 2.8.5C1.6.9.6 1.9.3 3.1 0 5.3 0 10 0 10s0 4.7.3 6.9c.3 1.2 1.3 2.2 2.5 2.5 2.2.6 11.2.6 11.2.6s9 0 11.2-.6c1.2-.3 2.2-1.3 2.5-2.5.3-2.2.3-6.9.3-6.9s0-4.7-.3-6.9z"/><path fill="#fff" d="M11.1 14.5L18.5 10 11.1 5.5v9z"/></svg>
+        </span>
+        <span class="yt-logo-text">DownLL<sup class="yt-logo-country">Tube</sup></span>
+      </a>
+      <div class="yt-spacer" style="flex:1"></div>
+      <a class="yt-btn yt-btn-primary" id="ytDl" href="#" title="Télécharger le fichier" download>
+        <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 3v10.6l3.3-3.3 1.4 1.4L12 17 7.3 11.7l1.4-1.4L12 13.6V3zM5 19h14v2H5v-2z"/></svg>
+        <span>Télécharger</span>
+      </a>
+      <button id="torBtn" class="yt-tor-btn" type="button" aria-pressed="false" title="Basculer Tor">
+        <span class="yt-tor-dot" aria-hidden="true"></span>
+        <span class="yt-tor-label">Tor : OFF</span>
+      </button>
+      <button id="torNewIpBtn" class="yt-icon-btn hidden" type="button" title="Nouvelle IP Tor" aria-label="Nouvelle IP Tor">
+        <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M17.65 6.35A7.95 7.95 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+      </button>
+      <button id="profileBtn" class="yt-profile-btn" type="button" title="Profil"></button>
+      <button id="ytLogout" class="yt-icon-btn hidden" type="button" title="Se déconnecter" aria-label="Se déconnecter">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M17 7l-1.4 1.4 2.6 2.6H9v2h9.2l-2.6 2.6L17 17l5-5-5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"/></svg>
+      </button>
+    </header>
+
+    <!-- Barre latérale en tiroir -->
+    <nav id="ytSidebar" class="yt-sidebar">
+      <a class="yt-side-item" href="/tube" title="Accueil">
+        <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M4 10v10h5v-6h6v6h5V10l-8-7-8 7z"/></svg>
+        <span>Accueil</span>
+      </a>
+      <a class="yt-side-item" href="/" title="Téléchargeur">
+        <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 3v10.6l3.3-3.3 1.4 1.4L12 17 7.3 11.7l1.4-1.4L12 13.6V3zM5 19h14v2H5v-2z"/></svg>
+        <span>Téléchargeur</span>
+      </a>
+    </nav>
+    <div id="ytSidebarBg" class="yt-sidebar-bg hidden"></div>
+
+    <main class="yt-watch-main">
+      <div class="yt-watch-grid">
+        <!-- Colonne principale : lecteur + infos -->
+        <div>
+          <div class="yt-player-wrap">
+            <video id="player" class="yt-player" controls playsinline webkit-playsinline x-webkit-airplay="allow" preload="metadata"></video>
+            <div id="ytNextBanner" class="yt-next-banner hidden">
+              <div class="yt-next-label">Vidéo suivante dans <span id="ytNextCountdown">4</span> s</div>
+              <div id="ytNextTitle" class="yt-next-title"></div>
+              <div class="yt-next-actions">
+                <button id="ytNextCancel" class="yt-btn" type="button">Annuler</button>
+                <button id="ytNextNow" class="yt-btn yt-btn-primary" type="button">Lire maintenant</button>
+              </div>
+            </div>
+          </div>
+
+          <h1 id="ytTitle" class="yt-title">Chargement&hellip;</h1>
+          <div id="ytSharedBadge" class="yt-shared-badge hidden"></div>
+          <div class="yt-actions">
+            <button id="ytFav" class="yt-btn" type="button" title="Ajouter aux favoris">
+              <span>☆ Favori</span>
+            </button>
+            <button id="ytProfileShare" class="yt-btn" type="button" title="Partager à d'autres profils">
+              <span>👥 Profils</span>
+            </button>
+            <button id="ytShare" class="yt-btn" type="button" title="Partager le lien">
+              <span>Partager</span>
+            </button>
+            <button id="ytRename" class="yt-btn" type="button" title="Renommer cette vidéo">
+              <span>Renommer</span>
+            </button>
+            <button id="ytSubUpload" class="yt-btn" type="button" title="Importer un fichier de sous-titres (.vtt, .srt)">
+              <span>💬 + Sous-titres</span>
+            </button>
+            <input id="ytSubFile" type="file" accept=".vtt,.srt,text/vtt" class="hidden" />
+            <button id="ytTheater" class="yt-btn" type="button" title="Mode cinéma">
+              <span>Cinéma</span>
+            </button>
+            <a id="ytMp3" class="yt-btn hidden" href="#" title="Extraire en MP3" download>
+              <span>🎵 MP3</span>
+            </a>
+            <button id="ytClipToggle" class="yt-btn hidden" type="button" title="Découper un extrait">
+              <span>✂ Clip</span>
+            </button>
+            <button id="ytDelete" class="yt-btn yt-btn-danger" type="button" title="Supprimer cette vidéo">
+              <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2zM6 7h12l-1 14H7L6 7z"/></svg>
+              <span>Supprimer</span>
+            </button>
+            <span id="ytDate" class="yt-meta-date"></span>
+          </div>
+
+          <div id="ytTags" class="yt-tags-bar"></div>
+
+          <div id="ytClipPanel" class="yt-clip-panel hidden">
+            <div class="yt-clip-row">
+              <label>Début <input id="ytClipStart" class="yt-clip-input" type="text" value="0:00" placeholder="0:00" /></label>
+              <button id="ytClipSetStart" class="yt-btn" type="button">Ici</button>
+              <label>Fin <input id="ytClipEnd" class="yt-clip-input" type="text" value="0:10" placeholder="0:10" /></label>
+              <button id="ytClipSetEnd" class="yt-btn" type="button">Ici</button>
+              <button id="ytClipGo" class="yt-btn yt-btn-primary" type="button">Télécharger l'extrait</button>
+            </div>
+          </div>
+
+          <p id="ytError" class="yt-error hidden"></p>
+          <div id="ytMissing" class="yt-missing hidden">
+            <p>Cette vidéo est introuvable (supprimée ou expirée).</p>
+            <a class="yt-btn yt-btn-primary" href="/tube">Retour à la bibliothèque</a>
+          </div>
+        </div>
+
+        <!-- Colonne « vidéos similaires » -->
+        <aside>
+          <div class="yt-related-head">
+            <h2 class="yt-related-title">Vidéos similaires</h2>
+            <label class="yt-autoplay-toggle">
+              <input id="ytAutoplay" type="checkbox" checked />
+              <span>Lecture auto</span>
+            </label>
+          </div>
+          <div id="ytRelated" class="yt-related"></div>
+        </aside>
+      </div>
+    </main>
+
+    <nav class="yt-bottom-nav" aria-label="Navigation mobile">
+      <a class="yt-bnav-item active" href="/tube">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M4 10v10h5v-6h6v6h5V10l-8-7-8 7z"/></svg>
+        <span>Tube</span>
+      </a>
+      <a class="yt-bnav-item" href="/">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 3v10.6l3.3-3.3 1.4 1.4L12 17 7.3 11.7l1.4-1.4L12 13.6V3zM5 19h14v2H5v-2z"/></svg>
+        <span>Télécharger</span>
+        <span id="bnavDlBadge" class="yt-bnav-badge hidden"></span>
+      </a>
+    </nav>
+
+    <script src="/tor-ui.js"></script>
+    <script src="/profile-ui.js"></script>
+    <script src="/player.js"></script>
+    <script>
+      (function () {
+        var id = location.pathname.split('/').filter(Boolean).pop() || '';
+        var player = document.getElementById('player');
+        var playerWrap = document.querySelector('.yt-player-wrap');
+        var titleEl = document.getElementById('ytTitle');
+        var sharedBadgeEl = document.getElementById('ytSharedBadge');
+        var actionsEl = document.querySelector('.yt-actions');
+        var dateEl = document.getElementById('ytDate');
+        var errEl = document.getElementById('ytError');
+        var missing = document.getElementById('ytMissing');
+        var favBtn = document.getElementById('ytFav');
+        var profileShareBtn = document.getElementById('ytProfileShare');
+        var shareBtn = document.getElementById('ytShare');
+        var renameBtn = document.getElementById('ytRename');
+        var subUploadBtn = document.getElementById('ytSubUpload');
+        var subFileInput = document.getElementById('ytSubFile');
+        var theaterBtn = document.getElementById('ytTheater');
+        var mp3Btn = document.getElementById('ytMp3');
+        var clipToggle = document.getElementById('ytClipToggle');
+        var clipPanel = document.getElementById('ytClipPanel');
+        var clipStart = document.getElementById('ytClipStart');
+        var clipEnd = document.getElementById('ytClipEnd');
+        var clipSetStart = document.getElementById('ytClipSetStart');
+        var clipSetEnd = document.getElementById('ytClipSetEnd');
+        var clipGo = document.getElementById('ytClipGo');
+        var tagsBar = document.getElementById('ytTags');
+        var delBtn = document.getElementById('ytDelete');
+        var bnavDlBadge = document.getElementById('bnavDlBadge');
+        var dlBtn = document.getElementById('ytDl');
+        var relatedEl = document.getElementById('ytRelated');
+        var relatedTitleEl = document.querySelector('.yt-related-title');
+        var autoplayChk = document.getElementById('ytAutoplay');
+        var nextBanner = document.getElementById('ytNextBanner');
+        var nextCountdown = document.getElementById('ytNextCountdown');
+        var nextTitle = document.getElementById('ytNextTitle');
+        var nextCancel = document.getElementById('ytNextCancel');
+        var nextNow = document.getElementById('ytNextNow');
+        var menuBtn = document.getElementById('ytMenuBtn');
+        var sidebarBg = document.getElementById('ytSidebarBg');
+        var logoutBtn = document.getElementById('ytLogout');
+        var activeTag = new URLSearchParams(location.search).get('tag') || '';
+        var hasThumb = false;
+        var thumbCaptured = false;
+        var videoFound = true;
+        var isOwner = true;
+        var currentSharedWith = [];
+        var loadedProfileId = null;
+        var needsReloadOnProfile = false;
+        var isFavorite = false;
+        var currentTags = [];
+        var nextVideo = null;
+        var autoplayTimer = null;
+
+        function fmtClock(sec) {
+          sec = Math.max(0, Math.floor(sec || 0));
+          var h = Math.floor(sec / 3600);
+          var m = Math.floor((sec % 3600) / 60);
+          var s = sec % 60;
+          var pad = function (n) { return String(n).padStart(2, '0'); };
+          return h > 0 ? h + ':' + pad(m) + ':' + pad(s) : m + ':' + pad(s);
+        }
+
+        function parseTimeInput(str) {
+          var parts = String(str || '').trim().split(':').map(Number);
+          if (!parts.length || parts.some(function (n) { return !Number.isFinite(n) || n < 0; })) return NaN;
+          if (parts.length === 1) return parts[0];
+          if (parts.length === 2) return parts[0] * 60 + parts[1];
+          if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+          return NaN;
+        }
+
+        function saveTags(nextTags) {
+          return fetch('/api/tube/' + encodeURIComponent(id), {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tags: nextTags })
+          })
+            .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error('Échec tags')); })
+            .then(function (d) {
+              if (d && d.video) {
+                currentTags = d.video.tags || [];
+                renderTagsBar();
+              }
+            })
+            .catch(function (e) {
+              errEl.textContent = e.message;
+              errEl.classList.remove('hidden');
+            });
+        }
+
+        function renderTagsBar() {
+          if (!tagsBar) return;
+          tagsBar.innerHTML = '';
+          currentTags.forEach(function (t) {
+            var chip = document.createElement('span');
+            chip.className = 'yt-tag-chip';
+            var txt = document.createElement('span');
+            txt.textContent = '#' + t;
+            chip.appendChild(txt);
+            if (isOwner) {
+              var rm = document.createElement('button');
+              rm.type = 'button';
+              rm.title = 'Retirer ce tag';
+              rm.textContent = '✕';
+              rm.addEventListener('click', function () {
+                saveTags(currentTags.filter(function (x) { return x !== t; }));
+              });
+              chip.appendChild(rm);
+            }
+            tagsBar.appendChild(chip);
+          });
+          if (isOwner) {
+            var add = document.createElement('button');
+            add.type = 'button';
+            add.className = 'yt-btn';
+            add.style.padding = '5px 12px';
+            add.style.fontSize = '12.5px';
+            add.textContent = '+ Tag';
+            add.addEventListener('click', function () {
+              var raw = prompt('Ajouter un tag / collection (ex. Musique) :');
+              if (!raw || !raw.trim()) return;
+              var clean = raw.replace(/^#+/, '').trim();
+              if (!clean) return;
+              saveTags(currentTags.concat([clean]));
+            });
+            tagsBar.appendChild(add);
+          }
+        }
+
+        function renderFavBtn() {
+          if (!favBtn) return;
+          favBtn.classList.toggle('is-fav', isFavorite);
+          favBtn.querySelector('span').textContent = isFavorite ? '★ Favori' : '☆ Favori';
+        }
+
+        try {
+          if (localStorage.getItem('downll_theater') === '1') document.body.classList.add('theater-mode');
+          if (autoplayChk && localStorage.getItem('downll_autoplay') === '0') autoplayChk.checked = false;
+        } catch (e) {}
+        if (autoplayChk) {
+          autoplayChk.addEventListener('change', function () {
+            try { localStorage.setItem('downll_autoplay', autoplayChk.checked ? '1' : '0'); } catch (e) {}
+          });
+        }
+
+        function fmtSize(bytes) {
+          if (!bytes || bytes <= 0) return '';
+          if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' Ko';
+          if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, '') + ' Mo';
+          return (bytes / (1024 * 1024 * 1024)).toFixed(2).replace(/\.00$/, '') + ' Go';
+        }
+
+        if (!id) { location.href = '/tube'; return; }
+
+        var customPlayer = window.DownLLPlayer
+          ? window.DownLLPlayer.attach(playerWrap, player, { videoId: id })
+          : null;
+
+        player.src = '/api/tube/stream/' + encodeURIComponent(id);
+        dlBtn.href = '/api/tube/stream/' + encodeURIComponent(id) + '?download=1';
+        if (mp3Btn) mp3Btn.href = '/api/tube/mp3/' + encodeURIComponent(id);
+
+        function showMissing() {
+          videoFound = false;
+          missing.classList.remove('hidden');
+          if (playerWrap) playerWrap.classList.add('hidden');
+          titleEl.classList.add('hidden');
+          if (actionsEl) actionsEl.classList.add('hidden');
+          dlBtn.classList.add('hidden');
+        }
+
+        function fmtDate(ts) {
+          if (!ts) return '';
+          var days = Math.floor((Date.now() - ts) / 86400000);
+          if (days <= 0) return "ajoutée aujourd'hui";
+          if (days === 1) return 'ajoutée hier';
+          if (days < 31) return 'ajoutée il y a ' + days + ' jours';
+          return 'ajoutée le ' + new Date(ts).toLocaleDateString('fr-FR');
+        }
+
+        function fmtDuration(sec) {
+          if (!sec || sec <= 0) return null;
+          var s = Math.floor(sec % 60);
+          var m = Math.floor((sec / 60) % 60);
+          var h = Math.floor(sec / 3600);
+          var pad = function (n) { return String(n).padStart(2, '0'); };
+          return h > 0 ? h + ':' + pad(m) + ':' + pad(s) : m + ':' + pad(s);
+        }
+
+        /* Capture une image du lecteur pour servir de miniature (canvas). */
+        function tryCaptureThumb() {
+          if (!videoFound || hasThumb || thumbCaptured) return;
+          if (player.readyState < 2 || !player.videoWidth) return;
+          thumbCaptured = true;
+          try {
+            var c = document.createElement('canvas');
+            c.width = 480;
+            c.height = Math.round(480 * 9 / 16);
+            var ctx = c.getContext('2d');
+            if (!ctx) return;
+            ctx.drawImage(player, 0, 0, c.width, c.height);
+            var dataUrl = c.toDataURL('image/jpeg', 0.85);
+            fetch('/api/tube/thumb/' + encodeURIComponent(id), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ dataUrl: dataUrl })
+            }).catch(function () {});
+          } catch (e) { /* canvas illisible (cross-origin) : pas de miniature */ }
+        }
+
+        /* Remonte la durée pour l'afficher sur la vignette de la grille. */
+        player.addEventListener('loadedmetadata', function () {
+          if (player.duration && isFinite(player.duration)) {
+            fetch('/api/tube/duration/' + encodeURIComponent(id), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ seconds: Math.round(player.duration) })
+            }).catch(function () {});
+          }
+        });
+        player.addEventListener('loadeddata', function () {
+          if (player.duration > 0 && player.duration < 1) tryCaptureThumb();
+        });
+        player.addEventListener('timeupdate', function () {
+          if (player.currentTime >= 1) tryCaptureThumb();
+        });
+        player.addEventListener('seeked', tryCaptureThumb);
+
+        fetch('/api/tube/videos')
+          .then(function (r) {
+            if (r.status === 401) { location.reload(); return Promise.reject(new Error('auth')); }
+            if (r.status === 403) { needsReloadOnProfile = true; return Promise.reject(new Error('locked')); }
+            return r.ok ? r.json() : Promise.reject(new Error('liste'));
+          })
+          .then(function (d) {
+            if (d.activeProfile && d.activeProfile.id) loadedProfileId = d.activeProfile.id;
+            var videos = d.videos || [];
+            var v = videos.find(function (x) { return x.id === id; });
+            if (!v) {
+              showMissing();
+              return;
+            }
+            hasThumb = !!v.thumb;
+            isOwner = v.isOwner !== false;
+            currentSharedWith = Array.isArray(v.sharedWith) ? v.sharedWith : [];
+            isFavorite = !!v.favorite;
+            currentTags = Array.isArray(v.tags) ? v.tags : [];
+            if (!isOwner && v.sharedBy && sharedBadgeEl) {
+              sharedBadgeEl.textContent = 'Partagé par ' + v.sharedBy.name;
+              sharedBadgeEl.style.borderColor = v.sharedBy.color || '#3ea6ff';
+              sharedBadgeEl.classList.remove('hidden');
+            }
+            if (!isOwner) {
+              if (favBtn) favBtn.classList.add('hidden');
+              if (renameBtn) renameBtn.classList.add('hidden');
+              if (profileShareBtn) profileShareBtn.classList.add('hidden');
+              if (subUploadBtn) subUploadBtn.classList.add('hidden');
+              var delLbl = delBtn && delBtn.querySelector('span');
+              if (delLbl) delLbl.textContent = 'Retirer de ma liste';
+            }
+            renderFavBtn();
+            renderTagsBar();
+            titleEl.textContent = v.title;
+            document.title = v.title + ' — DownLL Tube';
+            dateEl.textContent = [fmtDate(v.addedAt), fmtSize(v.size)].filter(Boolean).join(' · ');
+            if (v.thumb) player.poster = v.thumb;
+            if (customPlayer) {
+              customPlayer.setMetadata({ title: v.title, thumb: v.thumb });
+              if (typeof customPlayer.setSubtitles === 'function') {
+                customPlayer.setSubtitles(v.subs || []);
+              }
+              if (typeof customPlayer.setStoryboard === 'function') {
+                fetch('/api/tube/storyboard/' + encodeURIComponent(id))
+                  .then(function (sr) { return sr.status === 200 ? sr.json() : null; })
+                  .then(function (info) { if (info) customPlayer.setStoryboard(info); })
+                  .catch(function () {});
+              }
+            }
+
+            var pool = videos;
+            if (activeTag) {
+              var tagged = videos.filter(function (x) {
+                return (x.tags || []).some(function (t) { return String(t).toLowerCase() === activeTag.toLowerCase(); });
+              });
+              if (tagged.length) {
+                pool = tagged;
+                if (relatedTitleEl) relatedTitleEl.textContent = 'Collection : #' + activeTag;
+              }
+            }
+            var suffix = activeTag ? '?tag=' + encodeURIComponent(activeTag) : '';
+            var idx = pool.findIndex(function (x) { return x.id === id; });
+            var prevVideo = idx > 0 ? pool[idx - 1] : null;
+            nextVideo = idx >= 0 && idx + 1 < pool.length ? pool[idx + 1] : (pool.length > 1 ? pool[0] : null);
+            if (nextVideo && nextVideo.id === id) nextVideo = null;
+            if (customPlayer && typeof customPlayer.setNav === 'function') {
+              customPlayer.setNav({
+                onPrev: prevVideo ? function () { location.href = (prevVideo.url || ('/watch/' + prevVideo.id)) + suffix; } : null,
+                onNext: nextVideo ? function () { location.href = (nextVideo.url || ('/watch/' + nextVideo.id)) + suffix; } : null,
+              });
+            }
+
+            /* Vidéos similaires : les autres de la collection / bibliothèque. */
+            var others = pool.filter(function (x) { return x.id !== id; });
+            for (var i = 0; i < others.length; i++) {
+              var o = others[i];
+              var a = document.createElement('a');
+              a.className = 'yt-related-card';
+              a.href = (o.url || ('/watch/' + o.id)) + suffix;
+
+              var tw = document.createElement('div');
+              tw.className = 'yt-related-thumb';
+              if (o.thumb) {
+                var img = document.createElement('img');
+                img.src = o.thumb; img.alt = ''; img.loading = 'lazy';
+                tw.appendChild(img);
+              } else {
+                var ph = document.createElement('div');
+                ph.className = 'yt-thumb-placeholder';
+                ph.innerHTML = '<svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-11zm6.5 1.6v5.8l5-2.9-5-2.9z"/></svg>';
+                tw.appendChild(ph);
+              }
+
+              var dur = fmtDuration(o.duration);
+              if (dur) {
+                var badge = document.createElement('span');
+                badge.className = 'yt-duration';
+                badge.textContent = dur;
+                tw.appendChild(badge);
+              }
+
+              var info = document.createElement('div');
+              info.className = 'yt-related-info';
+              var t = document.createElement('p');
+              t.className = 'yt-related-title-link';
+              t.textContent = o.title;
+              var m = document.createElement('div');
+              m.className = 'yt-related-meta';
+              m.textContent = fmtDate(o.addedAt);
+              info.append(t, m);
+              a.append(tw, info);
+              relatedEl.appendChild(a);
+            }
+          })
+          .catch(function () { /* liste indisponible : le lecteur reste utilisable */ });
+
+        player.addEventListener('ended', function () {
+          if (player.dataset.sleepStop === '1') return;
+          if (!nextVideo || !autoplayChk || !autoplayChk.checked || !nextBanner) return;
+          var sec = 4;
+          nextTitle.textContent = nextVideo.title;
+          nextCountdown.textContent = String(sec);
+          nextBanner.classList.remove('hidden');
+          clearInterval(autoplayTimer);
+          autoplayTimer = setInterval(function () {
+            sec -= 1;
+            if (sec <= 0) {
+              clearInterval(autoplayTimer);
+              location.href = (nextVideo.url || ('/watch/' + nextVideo.id)) + (activeTag ? '?tag=' + encodeURIComponent(activeTag) : '');
+              return;
+            }
+            nextCountdown.textContent = String(sec);
+          }, 1000);
+        });
+        if (nextCancel) {
+          nextCancel.addEventListener('click', function () {
+            clearInterval(autoplayTimer);
+            nextBanner.classList.add('hidden');
+          });
+        }
+        if (nextNow) {
+          nextNow.addEventListener('click', function () {
+            clearInterval(autoplayTimer);
+            if (nextVideo) location.href = (nextVideo.url || ('/watch/' + nextVideo.id)) + (activeTag ? '?tag=' + encodeURIComponent(activeTag) : '');
+          });
+        }
+
+        if (clipToggle && clipPanel) {
+          clipToggle.addEventListener('click', function () {
+            clipPanel.classList.toggle('hidden');
+          });
+        }
+        if (clipSetStart && clipStart) {
+          clipSetStart.addEventListener('click', function () {
+            clipStart.value = fmtClock(player.currentTime || 0);
+          });
+        }
+        if (clipSetEnd && clipEnd) {
+          clipSetEnd.addEventListener('click', function () {
+            clipEnd.value = fmtClock(player.currentTime || 0);
+          });
+        }
+        if (clipGo && clipStart && clipEnd) {
+          clipGo.addEventListener('click', function () {
+            errEl.classList.add('hidden');
+            var s = parseTimeInput(clipStart.value);
+            var e = parseTimeInput(clipEnd.value);
+            if (!Number.isFinite(s) || !Number.isFinite(e) || s < 0 || e <= s) {
+              errEl.textContent = 'Bornes de découpe invalides (ex. 0:10 à 0:30).';
+              errEl.classList.remove('hidden');
+              return;
+            }
+            location.href = '/api/tube/clip/' + encodeURIComponent(id) + '?start=' + encodeURIComponent(s) + '&end=' + encodeURIComponent(e);
+          });
+        }
+
+        if (favBtn) {
+          favBtn.addEventListener('click', function () {
+            favBtn.disabled = true;
+            fetch('/api/tube/' + encodeURIComponent(id), {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ favorite: !isFavorite })
+            })
+              .then(function (r) {
+                if (!r.ok) throw new Error('Échec favori.');
+                return r.json();
+              })
+              .then(function (d) {
+                if (d && d.video) {
+                  isFavorite = !!d.video.favorite;
+                  renderFavBtn();
+                }
+              })
+              .catch(function (e) {
+                errEl.textContent = e.message;
+                errEl.classList.remove('hidden');
+              })
+              .finally(function () {
+                favBtn.disabled = false;
+              });
+          });
+        }
+
+        if (shareBtn) {
+          shareBtn.addEventListener('click', async function () {
+            var shareData = { title: titleEl.textContent || 'DownLL Tube', url: location.href };
+            if (navigator.share) {
+              try {
+                await navigator.share(shareData);
+                return;
+              } catch (e) {
+                if (e && e.name === 'AbortError') return;
+              }
+            }
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              try {
+                await navigator.clipboard.writeText(location.href);
+                var lbl = shareBtn.querySelector('span');
+                if (lbl) {
+                  lbl.textContent = 'Lien copié !';
+                  setTimeout(function () { lbl.textContent = 'Partager'; }, 2000);
+                }
+              } catch (e) {}
+            }
+          });
+        }
+
+        if (theaterBtn) {
+          theaterBtn.addEventListener('click', function () {
+            var on = document.body.classList.toggle('theater-mode');
+            try { localStorage.setItem('downll_theater', on ? '1' : '0'); } catch (e) {}
+          });
+        }
+
+        if (renameBtn) {
+          renameBtn.addEventListener('click', function () {
+            var cur = titleEl.textContent || '';
+            var next = prompt('Nouveau titre :', cur);
+            if (!next || !next.trim() || next.trim() === cur) return;
+            renameBtn.disabled = true;
+            fetch('/api/tube/' + encodeURIComponent(id), {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ title: next.trim() })
+            })
+              .then(function (r) {
+                if (!r.ok) throw new Error('Échec du renommage.');
+                return r.json();
+              })
+              .then(function (d) {
+                if (d && d.video) {
+                  titleEl.textContent = d.video.title;
+                  document.title = d.video.title + ' — DownLL Tube';
+                }
+              })
+              .catch(function (e) {
+                errEl.textContent = e.message;
+                errEl.classList.remove('hidden');
+              })
+              .finally(function () {
+                renameBtn.disabled = false;
+              });
+          });
+        }
+
+        player.addEventListener('error', function () {
+          if (!videoFound) return;
+          errEl.textContent = 'Impossible de lire ce format vidéo dans ce navigateur. Tu peux tout de même la télécharger.';
+          errEl.classList.remove('hidden');
+        });
+
+        if (profileShareBtn) {
+          profileShareBtn.addEventListener('click', function () {
+            if (!window.DownLLProfiles) return;
+            window.DownLLProfiles.openShareModal([id], currentSharedWith, function (d) {
+              if (d && d.video && Array.isArray(d.video.sharedWith)) {
+                currentSharedWith = d.video.sharedWith;
+              }
+            });
+          });
+        }
+
+        if (subUploadBtn && subFileInput) {
+          subUploadBtn.addEventListener('click', function () { subFileInput.click(); });
+          subFileInput.addEventListener('change', async function () {
+            var file = subFileInput.files && subFileInput.files[0];
+            subFileInput.value = '';
+            if (!file) return;
+            var mLang = /\.([a-z]{2,3}(?:-[a-z0-9]+)?)\.(vtt|srt)$/i.exec(file.name);
+            var guessed = mLang ? mLang[1].toLowerCase() : 'fr';
+            var lang = prompt('Code langue du sous-titre (ex. fr, en) :', guessed);
+            if (!lang || !lang.trim()) return;
+            errEl.classList.add('hidden');
+            try {
+              var content = await file.text();
+              var r = await fetch('/api/tube/sub/' + encodeURIComponent(id), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ lang: lang.trim(), content: content }),
+              });
+              var d = await r.json().catch(function () { return {}; });
+              if (!r.ok) throw new Error(d.error || 'Échec import sous-titres.');
+              if (customPlayer && typeof customPlayer.setSubtitles === 'function') {
+                customPlayer.setSubtitles(d.subs || []);
+              }
+            } catch (ex) {
+              errEl.textContent = ex.message || 'Échec import sous-titres.';
+              errEl.classList.remove('hidden');
+            }
+          });
+        }
+
+        delBtn.addEventListener('click', function () {
+          var q = isOwner
+            ? 'Supprimer définitivement cette vidéo ?'
+            : 'Retirer cette vidéo partagée de ta vidéothèque ?';
+          if (!confirm(q)) return;
+          delBtn.disabled = true;
+          fetch('/api/tube/' + encodeURIComponent(id), { method: 'DELETE' })
+            .then(function (r) {
+              if (!r.ok) throw new Error('Échec de la suppression.');
+              location.href = '/tube';
+            })
+            .catch(function (e) {
+              errEl.textContent = e.message;
+              errEl.classList.remove('hidden');
+              delBtn.disabled = false;
+            });
+        });
+
+        document.addEventListener('downll:profile', function (e) {
+          var nextId = e.detail && e.detail.activeId;
+          if (!nextId) return;
+          if (needsReloadOnProfile || (loadedProfileId && nextId !== loadedProfileId)) {
+            location.reload();
+            return;
+          }
+          if (!loadedProfileId) loadedProfileId = nextId;
+        });
+
+        function closeSidebar() {
+          document.body.classList.remove('sidebar-open');
+          if (sidebarBg) sidebarBg.classList.add('hidden');
+        }
+        menuBtn.addEventListener('click', function () {
+          var open = document.body.classList.toggle('sidebar-open');
+          if (sidebarBg) sidebarBg.classList.toggle('hidden', !open);
+        });
+        if (sidebarBg) sidebarBg.addEventListener('click', closeSidebar);
+        document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSidebar(); });
+
+        fetch('/api/health')
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (d) {
+            if (d && d.auth && logoutBtn) logoutBtn.classList.remove('hidden');
+            if (d && d.ffmpeg) {
+              if (mp3Btn) mp3Btn.classList.remove('hidden');
+              if (clipToggle) clipToggle.classList.remove('hidden');
+            }
+            if (d && bnavDlBadge && d.active > 0) {
+              bnavDlBadge.textContent = String(d.active);
+              bnavDlBadge.classList.remove('hidden');
+            }
+          })
+          .catch(function () {});
+
+        if (logoutBtn) {
+          logoutBtn.addEventListener('click', function () {
+            fetch('/api/logout', { method: 'POST' })
+              .catch(function () {})
+              .then(function () { location.reload(); });
+          });
+        }
+      })();
+    </script>
+  </body>
+</html>

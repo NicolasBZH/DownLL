@@ -12,15 +12,17 @@
 
 const express = require('express');
 const rateLimit = require('express-rate-limit');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const os = require('os');
 const path = require('path');
 const auth = require('./lib/auth');
+const { createProfileStore } = require('./lib/profiles');
 const browser = require('./lib/browser');
 const hdBrowser = require('./lib/hd-browser');
+const torControl = require('./lib/tor-control');
 const { zip } = require('./lib/zip');
 
 // ---------------------------------------------------------------------------
@@ -28,7 +30,7 @@ const { zip } = require('./lib/zip');
 // ---------------------------------------------------------------------------
 // Marqueur de version du code (visible dans /api/health et les messages de
 // diagnostic) : permet de vérifier d'un coup d'œil quelle build tourne vraiment.
-const BUILD = 'deno-fix-5';
+const BUILD = 'tube-1';
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const YTDLP = process.env.YTDLP_PATH || 'yt-dlp';
 const TMP_DIR = process.env.TMP_DIR || path.join(os.tmpdir(), 'downll');
@@ -41,8 +43,15 @@ const MAX_FILESIZE = process.env.MAX_FILESIZE || ''; // ex: "3G" (vide = illimit
 const MAX_CONCURRENT = parseInt(process.env.MAX_CONCURRENT || '3', 10);
 const TRUST_PROXY = process.env.TRUST_PROXY || '1'; // derrière Caddy/Nginx
 // Proxy sortant optionnel pour yt-dlp (Tor, VPN, proxy HTTP/SOCKS).
-// Ex: "socks5h://tor:9050". Vide = connexion directe.
-const PROXY = process.env.PROXY || '';
+// Ex: "socks5h://tor:9050". Vide = auto-détection locale sur 9050/9150 (TOR=0 pour désactiver).
+const CONFIGURED_PROXY = process.env.PROXY || '';
+const TOR_AUTO_DETECT = process.env.TOR !== '0';
+const TOR_CONTROL = process.env.TOR_CONTROL || '';
+const TOR_CONTROL_PASSWORD = process.env.TOR_CONTROL_PASSWORD || '';
+const TOR_CTL_HOST = TOR_CONTROL.split(':')[0] || '';
+const TOR_CTL_PORT = parseInt(TOR_CONTROL.split(':')[1] || '9051', 10);
+let detectedProxy = '';
+let torEnabled = process.env.TOR_DEFAULT === '1';
 // Impersonation TLS « navigateur » (nécessite curl_cffi côté yt-dlp).
 // Ex: "chrome". Vide = désactivé. Contourne les blocages anti-bot (ex. 410
 // PornHub). Activé par défaut dans l'image Docker (curl_cffi fourni).
@@ -57,6 +66,30 @@ const HD_ENABLED = BROWSER_ENABLED && hdBrowser.available && process.env.BROWSER
 // sans jeton. On propose donc l'extension dès que : auth désactivée OU jeton défini.
 const DOWNLL_TOKEN = process.env.DOWNLL_TOKEN || '';
 const EXT_ENABLED = !auth.enabled() || !!DOWNLL_TOKEN;
+// Bibliothèque « façon YouTube » : les vidéos terminées sont conservées sur disque
+// (dossier MEDIA_DIR) et servies en streaming avec support du Range (recherche
+// dans la vidéo). Désactivable avec TUBE=0.
+const TUBE_ENABLED = process.env.TUBE !== '0';
+const MEDIA_DIR = process.env.MEDIA_DIR || path.join(TMP_DIR, 'media');
+const LIB_TTL_MS = parseInt(process.env.LIB_TTL_MS || '0', 10); // 0 = conservé indef.
+const MAX_MEDIA_GB = Math.max(0, parseFloat(process.env.MAX_MEDIA_GB || '0') || 0);
+const MAX_MEDIA_BYTES = MAX_MEDIA_GB > 0 ? Math.round(MAX_MEDIA_GB * 1024 * 1024 * 1024) : 0;
+const MAX_BATCH_URLS = Math.max(1, parseInt(process.env.MAX_BATCH_URLS || '50', 10) || 50);
+const TOR_IP_URL = process.env.TOR_IP_URL || 'https://check.torproject.org/api/ip';
+const HAS_FFMPEG = (() => {
+  try {
+    return spawnSync('ffmpeg', ['-version'], { stdio: 'ignore', windowsHide: true }).status === 0;
+  } catch {
+    return false;
+  }
+})();
+const HAS_FFPROBE = (() => {
+  try {
+    return spawnSync('ffprobe', ['-version'], { stdio: 'ignore', windowsHide: true }).status === 0;
+  } catch {
+    return false;
+  }
+})();
 
 // ---------------------------------------------------------------------------
 // État en mémoire
@@ -67,6 +100,8 @@ let activeDownloads = 0;
 const queue = [];
 
 fs.mkdirSync(TMP_DIR, { recursive: true });
+if (TUBE_ENABLED) fs.mkdirSync(MEDIA_DIR, { recursive: true });
+const profileStore = createProfileStore(MEDIA_DIR, process.env.AUTH_SECRET || '');
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -81,20 +116,88 @@ function isValidUrl(value) {
   }
 }
 
+function isPublicHttpUrl(value) {
+  if (!isValidUrl(value)) return false;
+  try {
+    const host = new URL(value.trim()).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    if (!host) return false;
+    if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return false;
+    if (/^(127\.|10\.|0\.|169\.254\.|192\.168\.)/.test(host)) return false;
+    const m172 = /^172\.(\d+)\./.exec(host);
+    if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return false;
+    if (host === '::1' || /^(fc|fd|fe80)/i.test(host)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const QUALITY_PRESETS = {
   best: { label: 'Meilleure', height: null },
+  '2160': { label: '4K (2160p)', height: 2160 },
+  '1440': { label: '2K (1440p)', height: 1440 },
   '1080': { label: '1080p', height: 1080 },
   '720': { label: '720p', height: 720 },
   '480': { label: '480p', height: 480 },
+  audio: { label: 'Audio (MP3)', height: null, audioOnly: true },
 };
 
 function formatSelectorFor(quality) {
   const preset = QUALITY_PRESETS[quality] || QUALITY_PRESETS.best;
+  if (preset.audioOnly) {
+    return 'ba[ext=m4a]/ba/b';
+  }
+  if (!HAS_FFMPEG) {
+    if (preset.height == null) return 'b[ext=mp4]/b';
+    const h = preset.height;
+    return `b[height<=${h}][ext=mp4]/b[height<=${h}]/b`;
+  }
   if (preset.height == null) {
-    return 'bv*+ba/b';
+    return 'bv*+ba[acodec^=mp4a]/bv*+ba/b';
   }
   const h = preset.height;
-  return `bv*[height<=${h}]+ba/b[height<=${h}]`;
+  if (h > 1080) {
+    return `bv*[height<=${h}]+ba[acodec^=mp4a]/bv*[height<=${h}]+ba/b[height<=${h}]`;
+  }
+  return `bv*[height<=${h}][vcodec^=avc1]+ba[acodec^=mp4a]/bv*[height<=${h}]+ba[acodec^=mp4a]/bv*[height<=${h}]+ba/b[height<=${h}]`;
+}
+
+function getActiveProxy() {
+  return CONFIGURED_PROXY || detectedProxy;
+}
+
+function hasTorControl() {
+  return !!(getActiveProxy() && TOR_CTL_HOST && Number.isFinite(TOR_CTL_PORT));
+}
+
+async function probeTor() {
+  let active = CONFIGURED_PROXY;
+  let reachable = false;
+  if (active) {
+    const parsed = torControl.parseProxy(active);
+    if (parsed) {
+      reachable = parsed.isSocks5
+        ? await torControl.checkSocks5({ host: parsed.host, port: parsed.port })
+        : await torControl.checkTcp({ host: parsed.host, port: parsed.port });
+    }
+  } else if (TOR_AUTO_DETECT) {
+    detectedProxy = await torControl.detectLocalTor();
+    active = detectedProxy;
+    reachable = !!active;
+  }
+  if (!reachable) torEnabled = false;
+  const parsed = torControl.parseProxy(active);
+  return {
+    available: !!active,
+    reachable,
+    enabled: torEnabled && reachable,
+    proxy: parsed ? `${parsed.host}:${parsed.port}` : '',
+    canNewIp: hasTorControl(),
+  };
+}
+
+if (!CONFIGURED_PROXY && TOR_AUTO_DETECT) {
+  probeTor().catch(() => {});
 }
 
 /**
@@ -106,11 +209,12 @@ function formatSelectorFor(quality) {
  * @returns {string[]}
  */
 function proxyArgsFor(token) {
-  if (!PROXY) return [];
-  let url = PROXY;
+  const p = getActiveProxy();
+  if (!p) return [];
+  let url = p;
   // Sur un proxy SOCKS sans auth explicite, on rend le circuit unique par token.
-  if (/^socks5h?:\/\//i.test(PROXY) && !PROXY.includes('@')) {
-    url = PROXY.replace(/^(socks5h?:\/\/)/i, `$1dll${token}:x@`);
+  if (/^socks5h?:\/\//i.test(p) && !p.includes('@')) {
+    url = p.replace(/^(socks5h?:\/\/)/i, `$1dll${token}:x@`);
   }
   return ['--proxy', url];
 }
@@ -204,7 +308,7 @@ function runYtdlp(args, { timeoutMs = 0 } = {}) {
 // ---------------------------------------------------------------------------
 // Création d'un job (utilisé par l'API ET par le navigateur intégré)
 // ---------------------------------------------------------------------------
-function createJob({ url, quality = 'best', proxy = false, cookiesFile = null }) {
+function createJob({ url, quality = 'best', proxy = false, cookiesFile = null, subtitles = false, ownerId = 'default' }) {
   const id = crypto.randomBytes(9).toString('hex');
   /** @type {Job} */
   const job = {
@@ -218,11 +322,18 @@ function createJob({ url, quality = 'best', proxy = false, cookiesFile = null })
     eta: '',
     fileName: null,
     filePath: null,
+    videoId: null,
+    title: null,
+    thumbUrl: null,
+    localThumbPath: null,
+    localSubs: [],
     error: null,
     proc: null,
     canceled: false,
     proxy: !!proxy,
+    subtitles: !!subtitles,
     cookiesFile,
+    ownerId: profileStore.has(ownerId) ? ownerId : 'default',
     createdAt: Date.now(),
     readyAt: null,
   };
@@ -252,6 +363,7 @@ async function startDownload(job) {
   const jobDir = path.join(TMP_DIR, job.id);
   await fsp.mkdir(jobDir, { recursive: true });
 
+  const isAudio = job.quality === 'audio';
   const args = [
     '--no-playlist',
     '--newline',
@@ -263,11 +375,19 @@ async function startDownload(job) {
     'download:DLP %(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s',
     '-f',
     formatSelectorFor(job.quality),
-    '--merge-output-format',
-    'mp4',
-    '-o',
-    path.join(jobDir, '%(title)s.%(ext)s'),
   ];
+  if (isAudio) {
+    if (HAS_FFMPEG) args.push('-x', '--audio-format', 'mp3', '--audio-quality', '0');
+  } else {
+    args.push('--merge-output-format', 'mp4');
+    if (HAS_FFMPEG) args.push('--postprocessor-args', 'Merger+ffmpeg:-movflags +faststart');
+    if (job.proxy && TUBE_ENABLED) args.push('--write-thumbnail');
+    if (job.subtitles && TUBE_ENABLED) {
+      args.push('--write-subs', '--write-auto-subs', '--sub-langs', 'fr.*,fr,en.*,en', '--sub-format', 'vtt');
+      if (HAS_FFMPEG) args.push('--convert-subs', 'vtt');
+    }
+  }
+  args.push('-o', path.join(jobDir, '%(title)s.%(ext)s'));
   if (MAX_FILESIZE) args.push('--max-filesize', MAX_FILESIZE);
   if (MAX_DURATION_S > 0) args.push('--match-filter', `duration<=${MAX_DURATION_S}`);
   args.push(...sourceArgs(job), job.url);
@@ -358,9 +478,39 @@ async function startDownload(job) {
         return resolve();
       }
       try {
-        const files = (await fsp.readdir(jobDir)).filter((f) => !f.endsWith('.part'));
-        // On privilégie le .mp4 final, sinon le plus gros fichier.
-        let chosen = files.find((f) => f.toLowerCase().endsWith('.mp4')) || null;
+        const allFiles = (await fsp.readdir(jobDir)).filter(
+          (f) => !f.endsWith('.part') && !f.endsWith('.ytdl')
+        );
+        const imgRe = /\.(jpg|jpeg|png|webp)$/i;
+        const sideRe = /\.(jpg|jpeg|png|webp|vtt|srt)$/i;
+        const imgFile = allFiles.find((f) => imgRe.test(f));
+        if (imgFile && !isAudio) job.localThumbPath = path.join(jobDir, imgFile);
+        if (!isAudio) {
+          for (const f of allFiles) {
+            if (!/\.vtt$/i.test(f)) continue;
+            const mSub = /\.([a-z]{2,3}(?:-[A-Za-z0-9]+)?)\.vtt$/i.exec(f);
+            const rawLang = (mSub ? mSub[1] : 'fr').toLowerCase();
+            const lang = rawLang.replace(/[^a-z0-9_-]/g, '') || 'fr';
+            job.localSubs.push({
+              lang,
+              label: lang.toUpperCase(),
+              path: path.join(jobDir, f),
+            });
+          }
+        }
+        const files = allFiles.filter((f) => !sideRe.test(f));
+        let chosen = null;
+        if (isAudio) {
+          chosen =
+            files.find((f) => /\.(mp3|m4a|opus|ogg)$/i.test(f)) ||
+            null;
+        } else {
+          // On privilégie un .mp4 fusionné (sans suffixe .fNNN.mp4), sinon .mp4, sinon le plus gros fichier.
+          chosen =
+            files.find((f) => f.toLowerCase().endsWith('.mp4') && !/\.f\d+\.mp4$/i.test(f)) ||
+            files.find((f) => f.toLowerCase().endsWith('.mp4')) ||
+            null;
+        }
         if (!chosen && files.length) {
           const sized = await Promise.all(
             files.map(async (f) => ({
@@ -379,6 +529,10 @@ async function startDownload(job) {
         job.filePath = path.join(jobDir, chosen);
         job.fileName = chosen;
         job.percent = 100;
+        job.phase = 'postprocess';
+        // Bibliothèque « Tube » : on copie la vidéo dans MEDIA_DIR avant de
+        // passer à `done`, afin que `videoId` soit prêt dès la notification SSE.
+        if (TUBE_ENABLED && !isAudio) job.videoId = await addToLibrary(job);
         job.status = 'done';
         job.readyAt = Date.now();
       } catch (e) {
@@ -406,6 +560,402 @@ async function cleanupJob(job) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Bibliothèque « Tube » (façon YouTube) : les vidéos terminées sont copiées
+// dans MEDIA_DIR avec leur miniature et servies en streaming (Range).
+// Sans base de données : l'index est régénéré au démarrage depuis le disque.
+// ---------------------------------------------------------------------------
+/** @type {Map<string, Video>} */
+const library = new Map();
+
+/** Nom de fichier sûr : pas de `/` `\` ni de caractères dangereux. */
+function safeName(name) {
+  const cleaned = String(name || '')
+    .replace(/[\\/:*?"<>|]/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+  return cleaned || 'video.mp4';
+}
+
+async function uniqueDest(base) {
+  let dest = path.join(MEDIA_DIR, base);
+  let n = 1;
+  while (true) {
+    try {
+      await fsp.access(dest);
+      dest = path.join(MEDIA_DIR, `${base.replace(/\.mp4$/i, '')} (${n++}).mp4`);
+    } catch {
+      return dest; // libre
+    }
+  }
+}
+
+/** Identifiant déterministe dérivé du nom de fichier (survit au redémarrage). */
+function videoIdFor(fileName) {
+  return crypto.createHash('sha256').update(String(fileName)).digest('hex').slice(0, 18);
+}
+
+function metaPathFor(id) {
+  return path.join(MEDIA_DIR, `${id}.json`);
+}
+
+function storyPathFor(id) {
+  return path.join(MEDIA_DIR, `${id}.story.jpg`);
+}
+
+function storyMetaPathFor(id) {
+  return path.join(MEDIA_DIR, `${id}.story.json`);
+}
+
+function sanitizeTags(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of raw) {
+    if (out.length >= 10) break;
+    const tag = String(item || '').replace(/^#+/, '').trim().slice(0, 32);
+    if (!tag) continue;
+    const key = tag.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(tag);
+  }
+  return out;
+}
+
+function sanitizeSharedWith(raw, ownerId = 'default') {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of raw) {
+    const pid = String(item || '').trim();
+    if (!pid || pid === ownerId || seen.has(pid) || !profileStore.has(pid)) continue;
+    seen.add(pid);
+    out.push(pid);
+  }
+  return out;
+}
+
+async function removeVideoFiles(v) {
+  if (!v) return;
+  const files = [
+    v.filePath,
+    v.thumb && path.join(MEDIA_DIR, v.thumb),
+    metaPathFor(v.id),
+    storyPathFor(v.id),
+    storyMetaPathFor(v.id),
+    ...(v.subs || []).map((s) => s && s.file && path.join(MEDIA_DIR, s.file)),
+  ];
+  await Promise.all(files.filter(Boolean).map((p) => fsp.rm(p, { force: true }).catch(() => {})));
+}
+
+async function saveVideoMeta(v) {
+  try {
+    const payload = {
+      id: v.id,
+      title: v.title,
+      fileName: v.fileName,
+      thumb: v.thumb,
+      duration: v.duration,
+      size: v.size || 0,
+      favorite: !!v.favorite,
+      tags: Array.isArray(v.tags) ? v.tags : [],
+      subs: Array.isArray(v.subs) ? v.subs : [],
+      ownerId: v.ownerId || 'default',
+      sharedWith: Array.isArray(v.sharedWith) ? v.sharedWith : [],
+      addedAt: v.addedAt,
+    };
+    await fsp.writeFile(metaPathFor(v.id), JSON.stringify(payload), 'utf8');
+  } catch (e) {
+    console.log(`[tube] échec d'écriture des métadonnées : ${e.message}`);
+  }
+}
+
+function runCmd(bin, args, timeoutMs = 10000) {
+  return new Promise((resolve) => {
+    const child = spawn(bin, args, { windowsHide: true });
+    let stdout = '';
+    let settled = false;
+    const done = (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ code, stdout });
+    };
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch {}
+      done(-1);
+    }, timeoutMs);
+    child.stdout.on('data', (d) => (stdout += d.toString()));
+    child.on('error', () => done(-1));
+    child.on('close', (code) => done(code));
+  });
+}
+
+async function probeMediaDuration(filePath) {
+  if (!HAS_FFPROBE) return null;
+  const { code, stdout } = await runCmd(
+    'ffprobe',
+    ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', filePath],
+    8000
+  );
+  if (code !== 0) return null;
+  const d = parseFloat(String(stdout || '').trim());
+  return Number.isFinite(d) && d > 0 && d <= 86400 ? Math.round(d) : null;
+}
+
+async function generateThumbWithFfmpeg(filePath, outPath, seekSec = 2) {
+  if (!HAS_FFMPEG) return false;
+  const { code } = await runCmd(
+    'ffmpeg',
+    ['-y', '-ss', String(seekSec), '-i', filePath, '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '4', outPath],
+    15000
+  );
+  if (code !== 0) return false;
+  try {
+    const st = await fsp.stat(outPath);
+    if (st.size > 100) return true;
+    await fsp.rm(outPath, { force: true }).catch(() => {});
+  } catch {
+    /* ignore */
+  }
+  return false;
+}
+
+function totalLibraryBytes() {
+  let sum = 0;
+  for (const v of library.values()) sum += v.size || 0;
+  return sum;
+}
+
+async function enforceMediaQuota(protectedId) {
+  if (!MAX_MEDIA_BYTES) return;
+  let total = totalLibraryBytes();
+  if (total <= MAX_MEDIA_BYTES) return;
+  const sorted = [...library.values()]
+    .filter((v) => v.id !== protectedId)
+    .sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
+  for (const v of sorted) {
+    if (total <= MAX_MEDIA_BYTES) break;
+    library.delete(v.id);
+    total -= v.size || 0;
+    await removeVideoFiles(v);
+  }
+}
+
+/** Copie la vidéo finie dans MEDIA_DIR (+ miniature) et l'enregistre dans library. */
+async function addToLibrary(job) {
+  try {
+    const dest = await uniqueDest(safeName(job.fileName || `${job.id}.mp4`));
+    await fsp.copyFile(job.filePath, dest);
+    const stat = await fsp.stat(dest);
+    const fileName = path.basename(dest);
+    const id = videoIdFor(fileName);
+    const ownerId = profileStore.has(job.ownerId) ? job.ownerId : 'default';
+    const video = {
+      id,
+      title: job.title || (job.fileName || 'Vidéo').replace(/\.mp4$/i, '').replace(/_/g, ' '),
+      fileName,
+      filePath: dest,
+      thumb: null,
+      duration: null,
+      size: stat.size || 0,
+      favorite: false,
+      tags: [],
+      subs: [],
+      ownerId,
+      sharedWith: [],
+      addedAt: Date.now(),
+    };
+    if (Array.isArray(job.localSubs) && job.localSubs.length) {
+      const seenLangs = new Set();
+      for (const s of job.localSubs) {
+        if (!s || !s.lang || seenLangs.has(s.lang)) continue;
+        seenLangs.add(s.lang);
+        const subFile = `${video.id}.${s.lang}.vtt`;
+        try {
+          await fsp.copyFile(s.path, path.join(MEDIA_DIR, subFile));
+          video.subs.push({ lang: s.lang, label: s.label || s.lang.toUpperCase(), file: subFile });
+        } catch {
+          /* sous-titre facultatif */
+        }
+      }
+    }
+    if (job.localThumbPath) {
+      try {
+        let ext = path.extname(job.localThumbPath).toLowerCase();
+        if (ext === '.jpeg' || !ext) ext = '.jpg';
+        const thumbName = `${video.id}${ext}`;
+        await fsp.copyFile(job.localThumbPath, path.join(MEDIA_DIR, thumbName));
+        video.thumb = thumbName;
+      } catch {
+        /* miniature facultative */
+      }
+    } else if (!job.proxy && isValidUrl(job.thumbUrl)) {
+      const thumbName = `${video.id}.jpg`;
+      try {
+        const r = await fetch(job.thumbUrl, { signal: AbortSignal.timeout(15000) });
+        if (r.ok) {
+          const buf = Buffer.from(await r.arrayBuffer());
+          if (buf.length > 100) {
+            await fsp.writeFile(path.join(MEDIA_DIR, thumbName), buf);
+            video.thumb = thumbName;
+          }
+        }
+      } catch {
+        /* miniature facultative */
+      }
+    }
+    if (HAS_FFPROBE) {
+      video.duration = await probeMediaDuration(dest);
+    }
+    if (!video.thumb && HAS_FFMPEG) {
+      const thumbName = `${video.id}.jpg`;
+      const seek = video.duration && video.duration < 4 ? 0 : 2;
+      if (await generateThumbWithFfmpeg(dest, path.join(MEDIA_DIR, thumbName), seek)) {
+        video.thumb = thumbName;
+      }
+    }
+    library.set(video.id, video);
+    await saveVideoMeta(video);
+    await enforceMediaQuota(video.id);
+    return video.id;
+  } catch (e) {
+    console.log(`[tube] échec d'ajout à la bibliothèque : ${e.message}`);
+    return null;
+  }
+}
+
+/** Enregistre une miniature JPEG (capturée par le lecteur) pour une vidéo. */
+async function saveThumbFromBase64(id, dataUrl) {
+  const v = library.get(id);
+  if (!v || v.thumb) return null;
+  const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
+  if (!m) return null;
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length < 100) return null;
+  const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
+  const thumbName = `${v.id}.${ext}`;
+  await fsp.writeFile(path.join(MEDIA_DIR, thumbName), buf);
+  v.thumb = thumbName;
+  await saveVideoMeta(v);
+  return thumbName;
+}
+
+// Recharge l'index au démarrage (fichiers *.mp4 + sidecars <id>.json + miniatures).
+if (TUBE_ENABLED) {
+  try {
+    const files = fs.readdirSync(MEDIA_DIR);
+    const fileSet = new Set(files);
+    for (const f of files.filter((x) => x.toLowerCase().endsWith('.mp4'))) {
+      const id = videoIdFor(f);
+      const fullPath = path.join(MEDIA_DIR, f);
+      let meta = {};
+      if (fileSet.has(`${id}.json`)) {
+        try {
+          meta = JSON.parse(fs.readFileSync(metaPathFor(id), 'utf8')) || {};
+        } catch {
+          meta = {};
+        }
+      }
+      let thumb = null;
+      if (meta.thumb && fileSet.has(meta.thumb)) {
+        thumb = meta.thumb;
+      } else {
+        for (const ext of ['jpg', 'png', 'webp']) {
+          const cand = `${id}.${ext}`;
+          if (fileSet.has(cand)) {
+            thumb = cand;
+            break;
+          }
+        }
+      }
+      let addedAt = Number(meta.addedAt);
+      let fileSize = Number(meta.size);
+      if (!Number.isFinite(addedAt) || addedAt <= 0 || !Number.isFinite(fileSize) || fileSize <= 0) {
+        try {
+          const st = fs.statSync(fullPath);
+          if (!Number.isFinite(addedAt) || addedAt <= 0) addedAt = Math.round(st.mtimeMs);
+          if (!Number.isFinite(fileSize) || fileSize <= 0) fileSize = st.size;
+        } catch {
+          if (!Number.isFinite(addedAt) || addedAt <= 0) addedAt = Date.now();
+          if (!Number.isFinite(fileSize) || fileSize < 0) fileSize = 0;
+        }
+      }
+      const duration = Number.isFinite(meta.duration) && meta.duration > 0 ? meta.duration : null;
+      const subs = [];
+      const seenSubFiles = new Set();
+      if (Array.isArray(meta.subs)) {
+        for (const s of meta.subs) {
+          if (s && s.lang && s.file && fileSet.has(s.file) && !seenSubFiles.has(s.file)) {
+            seenSubFiles.add(s.file);
+            subs.push({ lang: String(s.lang), label: String(s.label || s.lang.toUpperCase()), file: String(s.file) });
+          }
+        }
+      }
+      const subPrefix = `${id}.`;
+      for (const fn of files) {
+        if (!fn.startsWith(subPrefix) || !fn.toLowerCase().endsWith('.vtt') || seenSubFiles.has(fn)) continue;
+        const lang = fn.slice(subPrefix.length, -4).toLowerCase();
+        if (!lang) continue;
+        seenSubFiles.add(fn);
+        subs.push({ lang, label: lang.toUpperCase(), file: fn });
+      }
+      const ownerId =
+        typeof meta.ownerId === 'string' && profileStore.has(meta.ownerId) ? meta.ownerId : 'default';
+      const video = {
+        id,
+        title: meta.title || f.replace(/\.mp4$/i, '').replace(/_/g, ' '),
+        fileName: f,
+        filePath: fullPath,
+        thumb,
+        duration,
+        size: fileSize,
+        favorite: !!meta.favorite,
+        tags: sanitizeTags(meta.tags),
+        subs,
+        ownerId,
+        sharedWith: sanitizeSharedWith(meta.sharedWith, ownerId),
+        addedAt,
+      };
+      library.set(id, video);
+    }
+    if (library.size) console.log(`Bibliothèque Tube : ${library.size} vidéo(s) rechargée(s).`);
+  } catch {
+    /* dossier vide ou illisible */
+  }
+
+  // Purge optionnelle des vidéos trop anciennes (LIB_TTL_MS).
+  if (LIB_TTL_MS > 0) {
+    setInterval(async () => {
+      const now = Date.now();
+      for (const v of [...library.values()]) {
+        if (v.addedAt && now - v.addedAt > LIB_TTL_MS) {
+          library.delete(v.id);
+          await removeVideoFiles(v);
+        }
+      }
+    }, 3600_000).unref();
+  }
+
+  // Purge des miniatures, sous-titres et métadonnées orphelins dont l'id n'existe plus.
+  setInterval(async () => {
+    try {
+      const files = await fsp.readdir(MEDIA_DIR);
+      for (const f of files) {
+        if (f === 'profiles.json') continue;
+        const m = /^([0-9a-f]{18})(?:\.[a-z0-9_-]+)?\.(jpg|jpeg|png|webp|json|vtt)$/i.exec(f);
+        if (m && !library.has(m[1])) {
+          await fsp.rm(path.join(MEDIA_DIR, f), { force: true }).catch(() => {});
+        }
+      }
+    } catch {
+      /* dossier illisible : on ignore */
+    }
+  }, 86_400_000).unref();
+}
+
 // Nettoyage périodique des jobs expirés.
 setInterval(() => {
   const now = Date.now();
@@ -423,29 +973,56 @@ setInterval(() => {
 // App
 // ---------------------------------------------------------------------------
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', TRUST_PROXY === 'false' ? false : Number(TRUST_PROXY) || TRUST_PROXY);
-app.use(express.json({ limit: '256kb' })); // 256kb : marge pour un cookies.txt
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  next();
+});
+const jsonDefault = express.json({ limit: '256kb' }); // 256kb : marge pour un cookies.txt
+app.use((req, res, next) => {
+  if (req.path.startsWith('/api/tube/thumb/') || req.path.startsWith('/api/tube/sub/')) return next();
+  return jsonDefault(req, res, next);
+});
 
-const apiLimiter = rateLimit({
+const apiWriteLimiter = rateLimit({
   windowMs: 60_000,
   max: 60,
   standardHeaders: true,
   legacyHeaders: false,
+  skip: (req) => req.method === 'GET' || req.method === 'HEAD',
 });
-app.use('/api/', apiLimiter);
+const apiReadLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => req.method !== 'GET' && req.method !== 'HEAD',
+});
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  max: 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use('/api/', apiWriteLimiter, apiReadLimiter);
 
 // --- Authentification (login/logout/health restent publics) ------------------
-app.post('/api/login', (req, res) => {
+app.post('/api/login', loginLimiter, (req, res) => {
   if (!auth.enabled()) return res.json({ ok: true });
-  if (!auth.checkPassword(req.body && req.body.password)) {
-    return res.status(401).json({ error: 'Mot de passe incorrect.' });
+  const secret = req.body && (req.body.pin != null ? req.body.pin : req.body.password);
+  if (!auth.checkPassword(secret)) {
+    return res.status(401).json({ error: auth.isPinMode() ? 'Code PIN incorrect.' : 'Mot de passe incorrect.' });
   }
-  auth.issueCookie(res);
+  auth.issueCookie(res, req);
   res.json({ ok: true });
 });
 
 app.post('/api/logout', (req, res) => {
-  auth.clearCookie(res);
+  auth.clearCookie(res, req);
   res.json({ ok: true });
 });
 
@@ -454,12 +1031,21 @@ app.get('/api/health', (req, res) => {
     ok: true,
     active: activeDownloads,
     jobs: jobs.size,
-    proxy: !!PROXY,
+    proxy: !!getActiveProxy(),
+    tor: {
+      available: !!getActiveProxy(),
+      enabled: torEnabled,
+      canNewIp: hasTorControl(),
+    },
     auth: auth.enabled(),
+    pinMode: auth.isPinMode(),
     authed: auth.isAuthed(req),
     browser: BROWSER_ENABLED,
     hd: HD_ENABLED,
     ext: EXT_ENABLED,
+    tube: TUBE_ENABLED,
+    ffmpeg: HAS_FFMPEG,
+    videos: library.size,
     build: BUILD,
   });
 });
@@ -474,27 +1060,195 @@ app.use((req, res, next) => {
   res.status(401).sendFile(path.join(__dirname, 'public', 'login.html'));
 });
 
-// --- Métadonnées de la vidéo --------------------------------------------------
+// --- Contrôle Tor (ON/OFF global + nouvelle IP) ------------------------------
+app.get('/api/tor', async (req, res) => {
+  res.json(await probeTor());
+});
+
+app.post('/api/tor', async (req, res) => {
+  const next = !!(req.body && req.body.enabled);
+  if (next) {
+    const st = await probeTor();
+    if (!st.reachable) {
+      torEnabled = false;
+      return res.status(503).json({
+        error: "Tor n'est pas joignable (démarre avec Docker ou lance Tor sur le port 9050/9150).",
+        ...st,
+        enabled: false,
+      });
+    }
+    torEnabled = true;
+    return res.json({ ok: true, ...st, enabled: true });
+  }
+  torEnabled = false;
+  res.json({
+    ok: true,
+    available: !!getActiveProxy(),
+    reachable: !!getActiveProxy(),
+    enabled: false,
+    canNewIp: hasTorControl(),
+  });
+});
+
+app.post('/api/tor/newip', async (req, res) => {
+  if (!hasTorControl()) {
+    return res.status(503).json({
+      error: "Changement d'IP indisponible (port de contrôle Tor non configuré).",
+    });
+  }
+  try {
+    await torControl.newIdentity({
+      host: TOR_CTL_HOST,
+      port: TOR_CTL_PORT,
+      password: TOR_CONTROL_PASSWORD,
+    });
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(503).json({ error: 'Échec nouvelle IP Tor : ' + e.message });
+  }
+});
+
+app.get('/api/tor/ip', async (req, res) => {
+  const st = await probeTor();
+  if (!st.reachable) {
+    return res.status(503).json({ error: 'Tor non joignable.' });
+  }
+  const active = getActiveProxy();
+  const parsed = torControl.parseProxy(active);
+  if (!parsed) return res.status(503).json({ error: 'Proxy Tor invalide.' });
+  try {
+    let raw;
+    if (parsed.isSocks5) {
+      const r = await torControl.socks5Fetch(TOR_IP_URL, {
+        proxyHost: parsed.host,
+        proxyPort: parsed.port,
+        timeoutMs: 12000,
+        maxBytes: 64 * 1024,
+      });
+      if (r.status < 200 || r.status >= 400) {
+        return res.status(502).json({ error: `Vérification IP refusée (HTTP ${r.status}).` });
+      }
+      raw = r.body.toString('utf8');
+    } else {
+      const r = await fetch(TOR_IP_URL, { signal: AbortSignal.timeout(12000) });
+      raw = await r.text();
+    }
+    const data = JSON.parse(raw);
+    const ip = data.IP || data.ip || '';
+    const isTor = typeof data.IsTor === 'boolean' ? data.IsTor : true;
+    if (!ip) return res.status(502).json({ error: 'IP introuvable dans la réponse.' });
+    res.json({ ok: true, ip, isTor });
+  } catch (e) {
+    res.status(502).json({ error: 'Impossible de vérifier l’IP Tor : ' + e.message });
+  }
+});
+
+// Relais de miniature (évite de fuiter l'IP client ou de bloquer sur des sites filtrés).
+app.get('/api/thumb-proxy', async (req, res) => {
+  const url = String((req.query && req.query.url) || '').trim();
+  if (!isPublicHttpUrl(url)) {
+    return res.status(400).send('URL invalide.');
+  }
+  const useProxy = (req.query.proxy === '1' || torEnabled) && !!getActiveProxy();
+  try {
+    let status = 0;
+    let ctype = '';
+    let body;
+    if (useProxy) {
+      const parsed = torControl.parseProxy(getActiveProxy());
+      if (parsed && parsed.isSocks5) {
+        const r = await torControl.socks5Fetch(url, {
+          proxyHost: parsed.host,
+          proxyPort: parsed.port,
+          timeoutMs: 12000,
+          maxBytes: 5 * 1024 * 1024,
+        });
+        status = r.status;
+        ctype = String(r.headers['content-type'] || '');
+        body = r.body;
+      }
+    }
+    if (body === undefined) {
+      const r = await fetch(url, { signal: AbortSignal.timeout(12000) });
+      status = r.status;
+      ctype = String(r.headers.get('content-type') || '');
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length > 5 * 1024 * 1024) return res.status(413).send('Miniature trop volumineuse.');
+      body = buf;
+    }
+    if (status < 200 || status >= 400 || !/^image\//i.test(ctype)) {
+      return res.status(422).send('Miniature invalide.');
+    }
+    res.set({
+      'Content-Type': ctype.split(';')[0].trim(),
+      'Cache-Control': 'private, max-age=300',
+    });
+    res.send(body);
+  } catch {
+    res.status(502).send('Échec du chargement de la miniature.');
+  }
+});
+
+// --- Métadonnées de la vidéo (vidéo unique ou playlist) --------------------
 app.post('/api/info', async (req, res) => {
   const url = (req.body && req.body.url || '').trim();
-  const useProxy = !!(req.body && req.body.proxy) && !!PROXY;
+  const playlist = !!(req.body && req.body.playlist);
+  const wantProxy = typeof (req.body && req.body.proxy) === 'boolean' ? req.body.proxy : torEnabled;
+  const useProxy = wantProxy && !!getActiveProxy();
   if (!isValidUrl(url)) {
     return res.status(400).json({ error: 'URL invalide.' });
   }
   try {
-    const args = ['-J', '--no-playlist', '--no-warnings', '--no-color'];
+    const args = ['-J'];
+    if (playlist) args.push('--flat-playlist', '--playlist-end', String(MAX_BATCH_URLS));
+    else args.push('--no-playlist');
+    args.push('--no-warnings', '--no-color');
     args.push(...impersonateArgs());
     args.push(...youtubeArgs());
     if (useProxy) args.push(...proxyArgsFor(crypto.randomBytes(6).toString('hex')));
     args.push(url);
-    const { stdout, stderr, code } = await runYtdlp(args, { timeoutMs: INFO_TIMEOUT_MS });
+    const { stdout, stderr, code } = await runYtdlp(args, {
+      timeoutMs: useProxy ? Math.max(INFO_TIMEOUT_MS, 90000) : INFO_TIMEOUT_MS,
+    });
     if (code !== 0) {
+      const detail = (stderr || '').split('\n').filter(Boolean).pop() || '';
+      if (useProxy && /proxy|socks|connection refused|timed out/i.test(stderr || '')) {
+        return res.status(502).json({
+          error: 'Impossible de joindre le proxy Tor (vérifie qu’il est démarré ou désactive Tor).',
+          detail,
+        });
+      }
       return res.status(422).json({
         error: 'Impossible de lire cette URL.',
-        detail: (stderr || '').split('\n').filter(Boolean).pop() || '',
+        detail,
       });
     }
     const data = JSON.parse(stdout);
+    if (playlist && Array.isArray(data.entries) && data.entries.length > 0) {
+      const entries = [];
+      for (const e of data.entries.slice(0, MAX_BATCH_URLS)) {
+        if (!e) continue;
+        let entryUrl = e.webpage_url || e.url || '';
+        if (entryUrl && !isValidUrl(entryUrl) && e.id && /youtube/i.test(String(data.extractor_key || data.extractor || url))) {
+          entryUrl = `https://www.youtube.com/watch?v=${e.id}`;
+        }
+        if (!isValidUrl(entryUrl)) continue;
+        entries.push({
+          url: entryUrl,
+          title: e.title || 'Vidéo',
+          duration: e.duration || null,
+        });
+      }
+      if (entries.length > 0) {
+        return res.json({
+          isPlaylist: true,
+          title: data.title || 'Playlist',
+          uploader: data.uploader || data.channel || '',
+          count: entries.length,
+          entries,
+        });
+      }
+    }
     const heights = [
       ...new Set(
         (data.formats || [])
@@ -522,7 +1276,8 @@ app.post('/api/info', async (req, res) => {
 app.post('/api/download', (req, res) => {
   const url = (req.body && req.body.url || '').trim();
   const quality = (req.body && req.body.quality) || 'best';
-  const useProxy = !!(req.body && req.body.proxy) && !!PROXY;
+  const wantProxy = typeof (req.body && req.body.proxy) === 'boolean' ? req.body.proxy : torEnabled;
+  const useProxy = wantProxy && !!getActiveProxy();
   if (!isValidUrl(url)) {
     return res.status(400).json({ error: 'URL invalide.' });
   }
@@ -540,8 +1295,46 @@ app.post('/api/download', (req, res) => {
       cookiesFile = null;
     }
   }
-  const job = createJob({ url, quality, proxy: useProxy, cookiesFile });
+  const subtitles = !!(req.body && req.body.subtitles);
+  const prof = profileStore.resolveFromRequest(req);
+  const job = createJob({ url, quality, proxy: useProxy, cookiesFile, subtitles, ownerId: prof.id || 'default' });
+  // Titre + miniature (si fournis par le client après /api/info) : servis tels quels
+  // dans la bibliothèque « Tube ». isValidUrl bloque toute miniature non-HTTP(S).
+  const t = req.body && req.body.title;
+  if (typeof t === 'string' && t.trim()) job.title = t.trim().slice(0, 200);
+  const th = req.body && req.body.thumbnail;
+  if (typeof th === 'string' && isValidUrl(th)) job.thumbUrl = th.trim();
   res.json({ jobId: job.id });
+});
+
+// --- Lancement par lot (playlist ou liste d'URLs) -----------------------------
+app.post('/api/download-batch', (req, res) => {
+  const rawUrls = req.body && Array.isArray(req.body.urls) ? req.body.urls : [];
+  const quality = (req.body && req.body.quality) || 'best';
+  const wantProxy = typeof (req.body && req.body.proxy) === 'boolean' ? req.body.proxy : torEnabled;
+  const useProxy = wantProxy && !!getActiveProxy();
+  if (!QUALITY_PRESETS[quality]) {
+    return res.status(400).json({ error: 'Qualité inconnue.' });
+  }
+  const items = [];
+  for (const entry of rawUrls) {
+    if (items.length >= MAX_BATCH_URLS) break;
+    const u = typeof entry === 'string' ? entry.trim() : String((entry && entry.url) || '').trim();
+    if (!isValidUrl(u)) continue;
+    const title = entry && typeof entry === 'object' && typeof entry.title === 'string' ? entry.title.trim().slice(0, 200) : '';
+    items.push({ url: u, title });
+  }
+  if (!items.length) {
+    return res.status(400).json({ error: 'Aucune URL valide.' });
+  }
+  const prof = profileStore.resolveFromRequest(req);
+  const ownerId = prof.id || 'default';
+  const jobIds = items.map((item) => {
+    const job = createJob({ url: item.url, quality, proxy: useProxy, ownerId });
+    if (item.title) job.title = item.title;
+    return job.id;
+  });
+  res.json({ ok: true, count: jobIds.length, jobIds });
 });
 
 // --- Annulation d'un téléchargement ------------------------------------------
@@ -564,6 +1357,37 @@ app.post('/api/cancel/:id', (req, res) => {
   res.json({ ok: true, status: 'canceled' });
 });
 
+// --- Réessai et nettoyage des jobs -------------------------------------------
+app.post('/api/retry/:id', async (req, res) => {
+  const old = jobs.get(req.params.id);
+  if (!old) return res.status(404).json({ error: 'Job introuvable.' });
+  if (old.status === 'queued' || old.status === 'downloading') {
+    return res.status(400).json({ error: 'Ce téléchargement est encore actif.' });
+  }
+  const next = createJob({
+    url: old.url,
+    quality: old.quality,
+    proxy: old.proxy,
+    subtitles: old.subtitles,
+    ownerId: old.ownerId || 'default',
+  });
+  next.title = old.title;
+  next.thumbUrl = old.thumbUrl;
+  await cleanupJob(old);
+  res.json({ ok: true, jobId: next.id });
+});
+
+app.delete('/api/jobs', async (req, res) => {
+  let removed = 0;
+  for (const j of [...jobs.values()]) {
+    if (j.status === 'done' || j.status === 'error' || j.status === 'canceled') {
+      await cleanupJob(j);
+      removed++;
+    }
+  }
+  res.json({ ok: true, removed });
+});
+
 // --- Liste de tous les téléchargements (y compris ceux lancés par l'extension) -
 app.get('/api/jobs', (req, res) => {
   const list = [...jobs.values()]
@@ -571,12 +1395,14 @@ app.get('/api/jobs', (req, res) => {
     .map((j) => ({
       id: j.id,
       url: j.url,
+      quality: j.quality,
       status: j.status,
       percent: j.percent,
       phase: j.phase,
       speed: j.speed,
       eta: j.eta,
       fileName: j.fileName,
+      videoId: j.videoId,
       error: j.error,
       proxy: j.proxy,
       createdAt: j.createdAt,
@@ -605,6 +1431,7 @@ app.get('/api/progress/:id', (req, res) => {
         speed: job.speed,
         eta: job.eta,
         fileName: job.fileName,
+        videoId: job.videoId,
         error: job.error,
       })}\n\n`
     );
@@ -626,11 +1453,758 @@ app.get('/api/file/:id', (req, res) => {
   if (!job || job.status !== 'done' || !job.filePath) {
     return res.status(404).send('Fichier introuvable ou expiré.');
   }
+  if (TUBE_ENABLED && job.videoId) {
+    // Le fichier vit aussi dans la bibliothèque : on streamme sans supprimer
+    // (l'original dans TMP_DIR sera nettoyé par le TTL ; la copie MEDIA_DIR reste).
+    return streamVideoFile(req, res, job.filePath, job.fileName, false);
+  }
   res.download(job.filePath, job.fileName, (err) => {
     // On supprime le fichier après l'envoi (réussi ou non) pour ne rien conserver.
     if (!err) cleanupJob(job);
   });
 });
+
+// --- Profils utilisateurs (vidéothèques séparées + partage) ------------------
+function requireProfile(req, res) {
+  const st = profileStore.resolveFromRequest(req);
+  if (st.locked || !st.id) {
+    res.status(403).json({ error: 'Profil verrouillé.', needsProfileAuth: true });
+    return null;
+  }
+  return st;
+}
+
+function canViewVideo(v, profileId) {
+  if (!v || !profileId) return false;
+  if (v.ownerId === profileId) return true;
+  return Array.isArray(v.sharedWith) && v.sharedWith.includes(profileId);
+}
+
+app.get('/api/profiles', (req, res) => {
+  const st = profileStore.resolveFromRequest(req);
+  const ownedCounts = new Map();
+  const sharedCounts = new Map();
+  for (const v of library.values()) {
+    const oid = v.ownerId || 'default';
+    ownedCounts.set(oid, (ownedCounts.get(oid) || 0) + 1);
+    for (const sid of v.sharedWith || []) {
+      sharedCounts.set(sid, (sharedCounts.get(sid) || 0) + 1);
+    }
+  }
+  const profiles = profileStore.listPublic().map((p) => ({
+    ...p,
+    videoCount: ownedCounts.get(p.id) || 0,
+    sharedCount: sharedCounts.get(p.id) || 0,
+  }));
+  res.json({
+    activeId: st.id,
+    activeProfile: st.profile,
+    locked: st.locked,
+    colors: profileStore.COLORS,
+    profiles,
+  });
+});
+
+app.post('/api/profiles', (req, res) => {
+  const { name, color, password } = req.body || {};
+  const created = profileStore.create({ name, color, password });
+  if (created.error) return res.status(created.status || 400).json({ error: created.error });
+  res.status(201).json({ ok: true, profile: created.profile });
+});
+
+app.post('/api/profiles/select', (req, res) => {
+  const { id, password } = req.body || {};
+  const p = profileStore.get(String(id || ''));
+  if (!p) return res.status(404).json({ error: 'Profil introuvable.' });
+  if (!profileStore.verifyProfilePassword(p.id, password)) {
+    return res.status(403).json({
+      error: password ? 'Mot de passe du profil incorrect.' : 'Mot de passe requis pour ce profil.',
+      needsPassword: true,
+    });
+  }
+  profileStore.issueCookie(res, req, p);
+  const pub = profileStore.listPublic().find((x) => x.id === p.id);
+  res.json({ ok: true, activeId: p.id, activeProfile: pub });
+});
+
+app.patch('/api/profiles/:id', (req, res) => {
+  const st = profileStore.resolveFromRequest(req);
+  const updated = profileStore.update(req.params.id, req.body || {}, { authenticatedId: st.id });
+  if (updated.error) return res.status(updated.status || 400).json({ error: updated.error });
+  if (updated.pwChanged && st.id === updated.profile.id) {
+    profileStore.issueCookie(res, req, updated.raw);
+  }
+  res.json({ ok: true, profile: updated.profile });
+});
+
+app.delete('/api/profiles/:id', async (req, res) => {
+  const id = String(req.params.id || '');
+  const cur = profileStore.resolveFromRequest(req);
+  const pw = (req.body && req.body.password) || (req.query && req.query.password);
+  const removed = profileStore.remove(id, { password: pw });
+  if (removed.error) return res.status(removed.status || 400).json({ error: removed.error });
+  const deleteVideos = req.query.deleteVideos === '1' || !!(req.body && req.body.deleteVideos);
+  for (const v of [...library.values()]) {
+    if (v.ownerId === id) {
+      if (deleteVideos) {
+        library.delete(v.id);
+        await removeVideoFiles(v);
+      } else {
+        v.ownerId = 'default';
+        v.sharedWith = (v.sharedWith || []).filter((x) => x !== 'default' && x !== id);
+        await saveVideoMeta(v);
+      }
+    } else if (Array.isArray(v.sharedWith) && v.sharedWith.includes(id)) {
+      v.sharedWith = v.sharedWith.filter((x) => x !== id);
+      await saveVideoMeta(v);
+    }
+  }
+  if (cur.id === id) {
+    const def = profileStore.get('default');
+    if (def && !def.passwordHash) profileStore.issueCookie(res, req, def);
+    else profileStore.clearCookie(res, req);
+  }
+  res.json({ ok: true });
+});
+
+// --- Bibliothèque « Tube » (façon YouTube) --------------------------------------
+const ALLOWED_UPLOAD_EXTS = new Set(['.mp4', '.mkv', '.webm', '.mov', '.m4v', '.avi', '.ts', '.flv']);
+const storyboardLocks = new Map();
+
+function convertSrtToVtt(raw) {
+  let txt = String(raw || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
+  if (/^WEBVTT(?:\s|$)/i.test(txt)) return txt + '\n';
+  txt = txt.replace(/(\d{1,2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2');
+  return `WEBVTT\n\n${txt}\n`;
+}
+
+function libraryEntry(v, viewerId = 'default') {
+  const ownerId = v.ownerId || 'default';
+  const owner = profileStore.get(ownerId) || profileStore.get('default');
+  const isOwner = ownerId === viewerId;
+  return {
+    id: v.id,
+    title: v.title,
+    thumb: v.thumb ? `/api/tube/thumb/${v.id}` : null,
+    duration: v.duration || null,
+    size: v.size || 0,
+    favorite: !!v.favorite,
+    tags: Array.isArray(v.tags) ? v.tags : [],
+    subs: Array.isArray(v.subs)
+      ? v.subs.map((s) => ({
+          lang: s.lang,
+          label: s.label,
+          url: `/api/tube/sub/${v.id}/${encodeURIComponent(s.lang)}`,
+        }))
+      : [],
+    ownerId,
+    isOwner,
+    sharedWith: isOwner ? (Array.isArray(v.sharedWith) ? v.sharedWith : []) : [],
+    sharedBy: !isOwner && owner ? { id: owner.id, name: owner.name, color: owner.color } : null,
+    addedAt: v.addedAt,
+    url: `/watch/${v.id}`,
+  };
+}
+
+app.get('/api/tube/videos', (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const visible = [...library.values()]
+    .filter((v) => canViewVideo(v, prof.id))
+    .sort((a, b) => b.addedAt - a.addedAt);
+  let profileBytes = 0;
+  for (const v of visible) {
+    if (v.ownerId === prof.id) profileBytes += v.size || 0;
+  }
+  res.json({
+    videos: visible.map((v) => libraryEntry(v, prof.id)),
+    totalBytes: profileBytes,
+    globalBytes: totalLibraryBytes(),
+    maxBytes: MAX_MEDIA_BYTES,
+    activeProfile: prof.profile,
+  });
+});
+
+app.get('/api/tube/sub/:id/:lang', (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).end();
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const v = library.get(req.params.id);
+  if (!v || !canViewVideo(v, prof.id) || !Array.isArray(v.subs)) return res.status(404).end();
+  const lang = String(req.params.lang || '').toLowerCase();
+  const sub = v.subs.find((s) => s.lang.toLowerCase() === lang);
+  if (!sub || !sub.file) return res.status(404).end();
+  res.set({ 'Content-Type': 'text/vtt; charset=utf-8', 'Cache-Control': 'private, max-age=86400' });
+  res.sendFile(path.join(MEDIA_DIR, sub.file));
+});
+
+app.post('/api/tube/sub/:id', express.json({ limit: '2mb' }), async (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const v = library.get(req.params.id);
+  if (!v || !canViewVideo(v, prof.id)) return res.status(404).json({ error: 'Vidéo introuvable.' });
+  if (v.ownerId !== prof.id) return res.status(403).json({ error: 'Seul le propriétaire peut ajouter des sous-titres.' });
+  const rawLang = String((req.body && req.body.lang) || 'fr').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 12) || 'fr';
+  const rawLabel = String((req.body && req.body.label) || rawLang.toUpperCase()).trim().slice(0, 24) || rawLang.toUpperCase();
+  const rawContent = req.body && req.body.content;
+  if (typeof rawContent !== 'string' || !rawContent.trim()) {
+    return res.status(400).json({ error: 'Contenu de sous-titres vide.' });
+  }
+  const vtt = convertSrtToVtt(rawContent);
+  const subFile = `${v.id}.${rawLang}.vtt`;
+  await fsp.writeFile(path.join(MEDIA_DIR, subFile), vtt, 'utf8');
+  if (!Array.isArray(v.subs)) v.subs = [];
+  const idx = v.subs.findIndex((s) => s.lang.toLowerCase() === rawLang);
+  const item = { lang: rawLang, label: rawLabel, file: subFile };
+  if (idx >= 0) v.subs[idx] = item;
+  else v.subs.push(item);
+  await saveVideoMeta(v);
+  res.json({ ok: true, subs: libraryEntry(v, prof.id).subs });
+});
+
+app.get('/api/tube/mp3/:id', async (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const v = library.get(req.params.id);
+  if (!v || !canViewVideo(v, prof.id)) return res.status(404).json({ error: 'Vidéo introuvable.' });
+  if (!HAS_FFMPEG) {
+    return res.status(503).json({ error: 'ffmpeg requis sur le serveur pour extraire le MP3.' });
+  }
+  const tmpOut = path.join(TMP_DIR, `mp3-${v.id}-${crypto.randomBytes(4).toString('hex')}.mp3`);
+  const cleanup = () => fsp.rm(tmpOut, { force: true }).catch(() => {});
+  const { code } = await runCmd(
+    'ffmpeg',
+    ['-y', '-i', v.filePath, '-vn', '-c:a', 'libmp3lame', '-q:a', '2', tmpOut],
+    120_000
+  );
+  if (code !== 0) {
+    await cleanup();
+    return res.status(500).json({ error: 'Échec de l’extraction MP3.' });
+  }
+  const base = safeName(v.title).replace(/\.mp4$/i, '') || 'audio';
+  res.download(tmpOut, `${base}.mp3`, () => cleanup());
+});
+
+app.get('/api/tube/clip/:id', async (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const v = library.get(req.params.id);
+  if (!v || !canViewVideo(v, prof.id)) return res.status(404).json({ error: 'Vidéo introuvable.' });
+  if (!HAS_FFMPEG) {
+    return res.status(503).json({ error: 'ffmpeg requis sur le serveur pour découper un extrait.' });
+  }
+  const start = Number(req.query && req.query.start);
+  const end = Number(req.query && req.query.end);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start || end - start > 3600) {
+    return res.status(400).json({ error: 'Bornes de découpe invalides.' });
+  }
+  const tmpOut = path.join(TMP_DIR, `clip-${v.id}-${crypto.randomBytes(4).toString('hex')}.mp4`);
+  const cleanup = () => fsp.rm(tmpOut, { force: true }).catch(() => {});
+  const { code } = await runCmd(
+    'ffmpeg',
+    ['-y', '-ss', String(start), '-to', String(end), '-i', v.filePath, '-c', 'copy', '-movflags', '+faststart', tmpOut],
+    120_000
+  );
+  if (code !== 0) {
+    await cleanup();
+    return res.status(500).json({ error: 'Échec de la découpe vidéo.' });
+  }
+  const base = safeName(v.title).replace(/\.mp4$/i, '') || 'clip';
+  res.download(tmpOut, `${base}_clip.mp4`, () => cleanup());
+});
+
+async function ensureStoryboard(v) {
+  const imgPath = storyPathFor(v.id);
+  const metaPath = storyMetaPathFor(v.id);
+  try {
+    const [metaRaw] = await Promise.all([fsp.readFile(metaPath, 'utf8'), fsp.access(imgPath)]);
+    const parsed = JSON.parse(metaRaw);
+    if (parsed && parsed.count > 0) return parsed;
+  } catch {
+    /* à générer */
+  }
+  if (storyboardLocks.has(v.id)) return storyboardLocks.get(v.id);
+  const work = (async () => {
+    let dur = v.duration;
+    if (!dur && HAS_FFPROBE) {
+      dur = await probeMediaDuration(v.filePath);
+      if (dur) {
+        v.duration = dur;
+        saveVideoMeta(v).catch(() => {});
+      }
+    }
+    const maxFrames = 40;
+    const cols = 5;
+    const interval = Math.max(2, Math.ceil((dur || 120) / maxFrames));
+    const estFrames = Math.max(1, Math.min(maxFrames, Math.ceil((dur || 120) / interval)));
+    const rows = Math.max(1, Math.ceil(estFrames / cols));
+    const width = 160;
+    const height = 90;
+    const vf = `fps=1/${interval},scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,tile=${cols}x${rows}`;
+    const { code } = await runCmd(
+      'ffmpeg',
+      ['-y', '-i', v.filePath, '-vf', vf, '-frames:v', '1', '-q:v', '6', imgPath],
+      60_000
+    );
+    if (code !== 0) {
+      await fsp.rm(imgPath, { force: true }).catch(() => {});
+      return null;
+    }
+    const info = {
+      url: `/api/tube/storyboard/${v.id}/img`,
+      width,
+      height,
+      cols,
+      rows,
+      count: estFrames,
+      interval,
+    };
+    await fsp.writeFile(metaPath, JSON.stringify(info), 'utf8');
+    return info;
+  })().finally(() => storyboardLocks.delete(v.id));
+  storyboardLocks.set(v.id, work);
+  return work;
+}
+
+app.get('/api/tube/storyboard/:id', async (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const v = library.get(req.params.id);
+  if (!v || !canViewVideo(v, prof.id)) return res.status(404).json({ error: 'Vidéo introuvable.' });
+  if (!HAS_FFMPEG) return res.status(204).end();
+  const info = await ensureStoryboard(v).catch(() => null);
+  if (!info) return res.status(204).end();
+  res.json(info);
+});
+
+app.get('/api/tube/storyboard/:id/img', (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).end();
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const v = library.get(req.params.id);
+  if (!v || !canViewVideo(v, prof.id)) return res.status(404).end();
+  const imgPath = storyPathFor(v.id);
+  if (!fs.existsSync(imgPath)) return res.status(404).end();
+  res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=86400' });
+  res.sendFile(imgPath);
+});
+
+app.get('/api/tube/thumb/:id', (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).end();
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const v = library.get(req.params.id);
+  if (!v || !canViewVideo(v, prof.id) || !v.thumb) return res.status(404).end();
+  const ext = path.extname(v.thumb).toLowerCase();
+  const type = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+  res.set({ 'Content-Type': type, 'Cache-Control': 'private, max-age=86400' });
+  res.sendFile(path.join(MEDIA_DIR, v.thumb));
+});
+
+// Le lecteur de la page watch capture une image de la vidéo (canvas) et
+// l'envoie ici quand aucune miniature distante n'existe déjà.
+app.post('/api/tube/thumb/:id', express.json({ limit: '3mb' }), async (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const v = library.get(req.params.id);
+  if (!v || !canViewVideo(v, prof.id)) return res.status(404).json({ error: 'Vidéo introuvable.' });
+  try {
+    const name = await saveThumbFromBase64(req.params.id, req.body && req.body.dataUrl);
+    if (!name) return res.status(400).json({ error: 'Image invalide.' });
+    res.json({ ok: true, thumb: `/api/tube/thumb/${v.id}` });
+  } catch (e) {
+    res.status(500).json({ error: 'Échec de la miniature.' });
+  }
+});
+
+// Durée (secondes) relevée par le lecteur, pour l'afficher sur la vignette.
+app.post('/api/tube/duration/:id', express.json({ limit: '1kb' }), (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const v = library.get(req.params.id);
+  const d = Number(req.body && req.body.seconds);
+  if (!v || !canViewVideo(v, prof.id)) return res.status(404).json({ error: 'Vidéo introuvable.' });
+  if (!Number.isFinite(d) || d <= 0 || d > 86400) return res.status(400).json({ error: 'Durée invalide.' });
+  v.duration = Math.round(d);
+  saveVideoMeta(v).catch(() => {});
+  res.json({ ok: true });
+});
+
+// Actions groupées sur plusieurs vidéos (suppression, tag, partage).
+app.post('/api/tube/bulk', async (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const { action, ids, tag, profileIds } = req.body || {};
+  if (!Array.isArray(ids) || !['delete', 'tag', 'share'].includes(action)) {
+    return res.status(400).json({ error: 'Action groupée invalide.' });
+  }
+  const cleanTags = action === 'tag' ? sanitizeTags([tag]) : [];
+  if (action === 'tag' && !cleanTags.length) {
+    return res.status(400).json({ error: 'Tag invalide.' });
+  }
+  const uniqueIds = [...new Set(ids.map((x) => String(x || '')).filter(Boolean))].slice(0, 200);
+  let affected = 0;
+  let skipped = 0;
+  for (const vid of uniqueIds) {
+    const v = library.get(vid);
+    if (!v || !canViewVideo(v, prof.id)) {
+      skipped++;
+      continue;
+    }
+    if (action === 'delete') {
+      if (v.ownerId === prof.id) {
+        library.delete(v.id);
+        await removeVideoFiles(v);
+      } else {
+        v.sharedWith = (v.sharedWith || []).filter((x) => x !== prof.id);
+        await saveVideoMeta(v);
+      }
+      affected++;
+    } else if (action === 'tag') {
+      if (v.ownerId !== prof.id) {
+        skipped++;
+        continue;
+      }
+      v.tags = sanitizeTags([...(v.tags || []), ...cleanTags]);
+      await saveVideoMeta(v);
+      affected++;
+    } else if (action === 'share') {
+      if (v.ownerId !== prof.id) {
+        skipped++;
+        continue;
+      }
+      v.sharedWith = sanitizeSharedWith(profileIds, v.ownerId);
+      await saveVideoMeta(v);
+      affected++;
+    }
+  }
+  res.json({ ok: true, affected, skipped });
+});
+
+// Import direct d'un fichier vidéo local (.mp4 ou autre format via ffmpeg) dans Tube.
+app.post('/api/tube/upload', async (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) {
+    req.resume();
+    return;
+  }
+  let rawName = String(req.headers['x-file-name'] || 'video.mp4');
+  try {
+    rawName = decodeURIComponent(rawName);
+  } catch {
+    /* garde brut */
+  }
+  const cleaned = safeName(rawName);
+  const parsedExt = path.extname(cleaned).toLowerCase();
+  if (parsedExt && !ALLOWED_UPLOAD_EXTS.has(parsedExt)) {
+    req.resume();
+    return res.status(415).json({ error: `Format non pris en charge (${parsedExt}).` });
+  }
+  const needsConvert = !!parsedExt && parsedExt !== '.mp4';
+  if (needsConvert && !HAS_FFMPEG) {
+    req.resume();
+    return res.status(415).json({
+      error: 'ffmpeg requis sur le serveur pour importer ce format (seul MP4 est supporté sans ffmpeg).',
+    });
+  }
+  const mp4Base = needsConvert || !parsedExt ? `${cleaned.replace(/\.[^.]+$/, '')}.mp4` : cleaned;
+  let dest;
+  try {
+    dest = await uniqueDest(mp4Base);
+  } catch (e) {
+    req.resume();
+    return res.status(500).json({ error: 'Impossible de préparer le fichier.' });
+  }
+
+  const writeTarget = needsConvert
+    ? path.join(TMP_DIR, `upload-${crypto.randomBytes(6).toString('hex')}${parsedExt}`)
+    : dest;
+  const ws = fs.createWriteStream(writeTarget);
+  let written = 0;
+  let aborted = false;
+
+  const cleanupPartial = () => {
+    fsp.rm(writeTarget, { force: true }).catch(() => {});
+    if (needsConvert) fsp.rm(dest, { force: true }).catch(() => {});
+  };
+
+  req.on('aborted', () => {
+    aborted = true;
+    ws.destroy();
+    cleanupPartial();
+  });
+
+  req.on('data', (chunk) => {
+    written += chunk.length;
+    if (MAX_MEDIA_BYTES > 0 && written > MAX_MEDIA_BYTES) {
+      aborted = true;
+      req.unpipe(ws);
+      ws.destroy();
+      cleanupPartial();
+      if (!res.headersSent) res.status(413).json({ error: 'Fichier supérieur au quota disque Tube.' });
+    }
+  });
+
+  ws.on('error', () => {
+    aborted = true;
+    cleanupPartial();
+    if (!res.headersSent) res.status(500).json({ error: 'Échec de l’enregistrement.' });
+  });
+
+  ws.on('finish', async () => {
+    if (aborted) return;
+    if (written === 0) {
+      cleanupPartial();
+      return res.status(400).json({ error: 'Fichier vide.' });
+    }
+    let finalSize = written;
+    if (needsConvert) {
+      let { code } = await runCmd(
+        'ffmpeg',
+        ['-y', '-i', writeTarget, '-c', 'copy', '-movflags', '+faststart', dest],
+        180_000
+      );
+      if (code !== 0) {
+        ({ code } = await runCmd(
+          'ffmpeg',
+          [
+            '-y', '-i', writeTarget,
+            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
+            '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart',
+            dest,
+          ],
+          600_000
+        ));
+      }
+      await fsp.rm(writeTarget, { force: true }).catch(() => {});
+      if (code !== 0) {
+        await fsp.rm(dest, { force: true }).catch(() => {});
+        return res.status(500).json({ error: 'Échec de la conversion vidéo en MP4.' });
+      }
+      try {
+        finalSize = (await fsp.stat(dest)).size;
+      } catch {
+        finalSize = written;
+      }
+    }
+    const fileName = path.basename(dest);
+    const id = videoIdFor(fileName);
+    const video = {
+      id,
+      title: fileName.replace(/\.mp4$/i, '').replace(/_/g, ' '),
+      fileName,
+      filePath: dest,
+      thumb: null,
+      duration: null,
+      size: finalSize,
+      favorite: false,
+      tags: [],
+      subs: [],
+      ownerId: prof.id,
+      sharedWith: [],
+      addedAt: Date.now(),
+    };
+    if (HAS_FFPROBE) video.duration = await probeMediaDuration(dest);
+    if (HAS_FFMPEG) {
+      const thumbName = `${id}.jpg`;
+      const seek = video.duration && video.duration < 4 ? 0 : 2;
+      if (await generateThumbWithFfmpeg(dest, path.join(MEDIA_DIR, thumbName), seek)) {
+        video.thumb = thumbName;
+      }
+    }
+    library.set(video.id, video);
+    await saveVideoMeta(video);
+    await enforceMediaQuota(video.id);
+    res.status(201).json({ ok: true, video: libraryEntry(video, prof.id) });
+  });
+
+  req.pipe(ws);
+});
+
+// Partage d'une vidéo avec d'autres profils (propriétaire uniquement).
+app.post('/api/tube/:id/share', async (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const v = library.get(req.params.id);
+  if (!v || !canViewVideo(v, prof.id)) return res.status(404).json({ error: 'Vidéo introuvable.' });
+  if (v.ownerId !== prof.id) {
+    return res.status(403).json({ error: 'Seul le propriétaire peut partager cette vidéo.' });
+  }
+  const profileIds = req.body && Array.isArray(req.body.profileIds) ? req.body.profileIds : [];
+  v.sharedWith = sanitizeSharedWith(profileIds, v.ownerId);
+  await saveVideoMeta(v);
+  res.json({ ok: true, video: libraryEntry(v, prof.id) });
+});
+
+// Renommage, favori ou tags d'une vidéo de la bibliothèque (propriétaire uniquement).
+app.patch('/api/tube/:id', async (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const v = library.get(req.params.id);
+  if (!v || !canViewVideo(v, prof.id)) return res.status(404).json({ error: 'Vidéo introuvable.' });
+  if (v.ownerId !== prof.id) {
+    return res.status(403).json({ error: 'Seul le propriétaire de cette vidéo peut la modifier.' });
+  }
+  const body = req.body || {};
+  const hasTitle = typeof body.title === 'string';
+  const hasFav = typeof body.favorite === 'boolean';
+  const hasTags = Array.isArray(body.tags);
+  if (!hasTitle && !hasFav && !hasTags) {
+    return res.status(400).json({ error: 'Modification invalide.' });
+  }
+  if (hasTitle) {
+    const title = body.title.trim().slice(0, 200);
+    if (!title) return res.status(400).json({ error: 'Titre invalide.' });
+    v.title = title;
+  }
+  if (hasFav) {
+    v.favorite = body.favorite;
+  }
+  if (hasTags) {
+    v.tags = sanitizeTags(body.tags);
+  }
+  await saveVideoMeta(v);
+  res.json({ ok: true, video: libraryEntry(v, prof.id) });
+});
+
+// Suppression d'une vidéo (propriétaire = suppression disque ; destinataire = retrait du partage).
+app.delete('/api/tube/:id', async (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const v = library.get(req.params.id);
+  if (!v || !canViewVideo(v, prof.id)) return res.status(404).json({ error: 'Vidéo introuvable.' });
+  if (v.ownerId === prof.id) {
+    library.delete(v.id);
+    await removeVideoFiles(v);
+    return res.json({ ok: true });
+  }
+  v.sharedWith = (v.sharedWith || []).filter((x) => x !== prof.id);
+  await saveVideoMeta(v);
+  res.json({ ok: true, unshared: true });
+});
+
+// Page « watch » (façon YouTube) : sert la page vidéo ; les assets sont absolus.
+app.get('/watch/:id', (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).send('Bibliothèque désactivée.');
+  res.sendFile(path.join(__dirname, 'public', 'watch.html'));
+});
+
+// Page d'accueil de la bibliothèque (grille façon YouTube).
+app.get('/tube', (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).send('Bibliothèque désactivée.');
+  res.sendFile(path.join(__dirname, 'public', 'tube.html'));
+});
+
+// Lecture de la vidéo (streaming avec support Range : la barre de recherche
+// d'un <video> envoie des requêtes « Range: bytes=... »).
+app.get('/api/tube/stream/:id', (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).send('Bibliothèque désactivée.');
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const v = library.get(req.params.id);
+  if (!v || !canViewVideo(v, prof.id)) return res.status(404).send('Vidéo introuvable.');
+  const inline = req.query.download !== '1' && req.query.download !== 'true';
+  streamVideoFile(req, res, v.filePath, v.fileName, inline);
+});
+
+/**
+ * Sert un fichier vidéo en acceptant les requêtes Range (indispensable au
+ * streaming <video> : le navigateur « saute » dans le fichier).
+ * @param {boolean} inline  true = lecture dans le navigateur, false = téléchargement.
+ */
+function streamVideoFile(req, res, filePath, fileName, inline) {
+  fsp.stat(filePath)
+    .then((stat) => {
+      const total = stat.size;
+      const ext = path.extname(filePath).toLowerCase();
+      const type =
+        ext === '.webm'
+          ? 'video/webm'
+          : ext === '.mkv'
+            ? 'video/x-matroska'
+            : ext === '.m4a'
+              ? 'audio/mp4'
+              : ext === '.mp3'
+                ? 'audio/mpeg'
+                : ext === '.opus' || ext === '.ogg'
+                  ? 'audio/ogg'
+                  : 'video/mp4';
+      const range = req.headers.range;
+      res.set({
+        'Content-Type': type,
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'no-cache',
+        'Content-Disposition':
+          (inline ? 'inline' : 'attachment') +
+          `; filename*=UTF-8''${encodeURIComponent(fileName || 'video.mp4')}`,
+      });
+      if (!range) {
+        res.set({ 'Content-Length': String(total) });
+        if (req.method === 'HEAD') return res.end();
+        const stream = fs.createReadStream(filePath);
+        stream.on('error', () => {
+          if (!res.headersSent) res.status(500).end();
+          else res.destroy();
+        });
+        res.on('close', () => stream.destroy());
+        return stream.pipe(res);
+      }
+      if (total === 0) {
+        res.status(416).set({ 'Content-Range': 'bytes */0' }).end();
+        return;
+      }
+      // Formats « bytes=start-end », « bytes=start- » ou « bytes=-suffix ».
+      const m = /^bytes=(\d*)-(\d*)$/.exec(range);
+      if (!m || (!m[1] && !m[2])) {
+        res.status(416).set({ 'Content-Range': `bytes */${total}` }).end();
+        return;
+      }
+      let start;
+      let end;
+      if (!m[1]) {
+        const suffix = parseInt(m[2], 10);
+        if (!suffix || suffix <= 0) {
+          res.status(416).set({ 'Content-Range': `bytes */${total}` }).end();
+          return;
+        }
+        start = Math.max(0, total - suffix);
+        end = total - 1;
+      } else {
+        start = parseInt(m[1], 10);
+        end = m[2] ? Math.min(parseInt(m[2], 10), total - 1) : total - 1;
+      }
+      if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || start >= total || start > end) {
+        res.status(416).set({ 'Content-Range': `bytes */${total}` }).end();
+        return;
+      }
+      res.status(206);
+      res.set({
+        'Content-Range': `bytes ${start}-${end}/${total}`,
+        'Content-Length': String(end - start + 1),
+      });
+      if (req.method === 'HEAD') return res.end();
+      const stream = fs.createReadStream(filePath, { start, end });
+      stream.on('error', () => {
+        if (!res.headersSent) res.status(500).end();
+        else res.destroy();
+      });
+      res.on('close', () => stream.destroy());
+      stream.pipe(res);
+    })
+    .catch(() => res.status(404).send('Fichier introuvable.'));
+}
 
 // --- Extension navigateur : ZIP pré-configuré (URL + jeton injectés) ---------
 app.get('/api/extension.zip', (req, res) => {
@@ -668,13 +2242,22 @@ const server = app.listen(PORT, () => {
   console.log(`DownLL en écoute sur http://localhost:${PORT}`);
   console.log(`Dossier temporaire : ${TMP_DIR}`);
   console.log(`Authentification : ${auth.enabled() ? 'activée' : 'désactivée'}`);
+  if (!HAS_FFMPEG) {
+    console.log('Attention : ffmpeg introuvable — téléchargement limité aux formats pré-fusionnés (audio+vidéo).');
+  }
 });
 
 // --- Navigateur intégré (WebSocket /ws/browser et /ws/hd) --------------------
 let browserHandle = { enabled: false };
 let hdHandle = { enabled: false };
 if (BROWSER_ENABLED) {
-  const opts = { isAuthed: auth.isAuthed, createDownloadJob: createJob, proxy: PROXY, tmpDir: TMP_DIR };
+  const opts = {
+    isAuthed: auth.isAuthed,
+    createDownloadJob: createJob,
+    proxy: CONFIGURED_PROXY,
+    getProxy: getActiveProxy,
+    tmpDir: TMP_DIR,
+  };
   browserHandle = browser.setup(opts);
   if (HD_ENABLED) hdHandle = hdBrowser.setup(opts);
   // Un seul écouteur d'upgrade WebSocket -> route par chemin (/ws/browser, /ws/hd).
@@ -720,6 +2303,16 @@ process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
 
 /**
+ * @typedef {Object} Video
+ * @property {string} id
+ * @property {string} title
+ * @property {string} fileName
+ * @property {string} filePath
+ * @property {string|null} thumb
+ * @property {number} addedAt
+ */
+
+/**
  * @typedef {Object} Job
  * @property {string} id
  * @property {string} url
@@ -731,6 +2324,9 @@ process.on('SIGINT', () => shutdown('SIGINT'));
  * @property {string} eta
  * @property {string|null} fileName
  * @property {string|null} filePath
+ * @property {string|null} videoId
+ * @property {string|null} title
+ * @property {string|null} thumbUrl
  * @property {string|null} error
  * @property {import('child_process').ChildProcess|null} proc
  * @property {boolean} canceled

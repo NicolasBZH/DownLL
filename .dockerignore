@@ -2,8 +2,16 @@ node_modules
 npm-debug.log
 .git
 .gitignore
+.claude
+.env
+.rustup
+Python
+pip
 tmp
+test
 public/icons
 deploy
 *.md
 test-docker.cmd
+preview-*.html
+tmp-test-*.js

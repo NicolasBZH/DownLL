@@ -4,11 +4,24 @@ Site de téléchargement vidéo (**MP4**) basé sur [yt-dlp](https://github.com/
 
 - ⚡ **Sans base de données** — l'état des téléchargements vit en mémoire, les
   fichiers transitent par un dossier temporaire et sont supprimés après envoi.
-- 📲 **PWA installable en un clic** sur mobile (« Ajouter à l'écran d'accueil »).
-- 🌐 **Tous les sites yt-dlp** (YouTube, Vimeo, X/Twitter, TikTok, SoundCloud…).
-- 🎚️ Choix de la **qualité** (Meilleure / 1080p / 720p / 480p), fusion via ffmpeg.
-- 🔒 Backend Node.js/Express ; yt-dlp est appelé en sous-processus (pas de shell,
-  pas d'injection), avec limitation de débit et de concurrence.
+- 📺 **Bibliothèque « Tube »** — les vidéos téléchargées sont rangées dans une
+  interface sombre unifiée façon YouTube (`/tube`) : lecteur vidéo personnalisé
+  compatible mobile (gestes double-tap `±10s`, appui long `2×`, verrouillage d’écran,
+  minuteur, aperçu storyboard, sous-titres `.vtt`/`.srt`), favoris, tags/collections,
+  extraction **MP3** & découpe **Clip**, sélection multiple, import local
+  (`.mp4`, `.mkv`, `.webm`, `.mov`…).
+- 👥 **Profils & Partage** — vidéothèques séparées par profil, mot de passe
+  optionnel par profil et partage ciblé de vidéos entre profils.
+- 📲 **PWA installable en un clic** sur mobile (« Ajouter à l'écran d'accueil »,
+  cible de partage Android) et thème sombre unifié.
+- 🌐 **Tous les sites yt-dlp** (YouTube, Vimeo, X/Twitter, TikTok, SoundCloud…) :
+  qualité jusqu'en **4K (2160p)** / **2K (1440p)**, **Audio (MP3)**, playlists et
+  téléchargements par lot.
+- 🧅 **Tor ON/OFF intégré** — interrupteur global dans la barre supérieure, suivi
+  d'IP de sortie et renouvellement de circuit à la volée.
+- 🔒 **Accès protégé par code PIN à 4 chiffres** (`4566` par défaut, configurable
+  via `AUTH_PIN`) ; yt-dlp est appelé en sous-processus (pas de shell), avec
+  en-têtes de sécurité HTTP et limitation de débit.
 
 ---
 
@@ -203,12 +216,11 @@ option** et un **sélecteur de qualité** du flux (Auto/Net/Fluide). Le bouton *
 télécharge la vidéo de la page courante — en réutilisant **l'URL ET les cookies**
 de ta session (donc les contenus derrière connexion/âge passent).
 
-**Activation** : définis `AUTH_PASSWORD` (le navigateur est lié à l'auth, sinon
-ce serait un proxy ouvert). En Docker :
+**Activation** : activé automatiquement dès que l'accès est protégé (`AUTH_PIN=4566` par défaut, ou `AUTH_PASSWORD`). En Docker :
 
 ```bash
-AUTH_PASSWORD=tonmotdepasse docker compose up -d --build
-# test local Windows : .\scripts\docker-test.ps1 -Auth tonmotdepasse
+AUTH_PIN=4566 docker compose up -d --build
+# test local Windows : .\scripts\docker-test.ps1 -Auth 4566
 ```
 
 **Nouvelle IP (Tor).** Quand le navigateur tourne via Tor, un bouton **🔄** dans
@@ -266,13 +278,28 @@ Définies dans le service systemd ([`deploy/downll.service`](deploy/downll.servi
 | `TRUST_PROXY`     | `1`            | Confiance au reverse-proxy du panel          |
 | `PROXY`           | *(vide)*       | Proxy sortant yt-dlp (Tor/VPN/SOCKS/HTTP)    |
 | `IMPERSONATE`     | `chrome`*      | Impersonation TLS navigateur (curl_cffi)     |
-| `AUTH_PASSWORD`   | *(vide)*       | Mot de passe d'accès. Active aussi le navigateur intégré |
+| `AUTH_PIN`        | `4566`         | Code PIN de connexion (`off` pour désactiver l'auth) |
+| `AUTH_PASSWORD`   | *(vide)*       | Surcharge texte éventuelle (priorité à `AUTH_PIN` si défini) |
 | `DOWNLL_TOKEN`    | *(vide)*       | Jeton pour l'extension navigateur ([`extension/`](extension/)) |
 | `MAX_BROWSER_SESSIONS` | `2`       | Sessions de navigateur distant simultanées   |
 | `BROWSER_HEADFUL` | `1` (Docker)   | Navigateur visible via Xvfb (anti-détection) |
+| `TUBE`            | `1`            | Bibliothèque « Tube » (`/tube`, `/watch`) — `0` pour désactiver |
+| `MEDIA_DIR`       | `<tmp>/downll/media` | Dossier des vidéos et `profiles.json` (`/var/lib/downll/media` sous systemd) |
+| `LIB_TTL_MS`      | `0`            | Conservation des vidéos (ms) ; `0` = indéfinie |
+| `MAX_MEDIA_GB`    | `0`            | Quota disque max de `MEDIA_DIR` en Go (`0` = illimité) |
+| `TOR_DEFAULT`     | `0`            | `1` pour activer Tor dès le démarrage        |
+| `MAX_BATCH_URLS`  | `50`           | Nombre max d'URLs par lot ou playlist        |
 
 \* `chrome` en Docker et via `install.sh`. Le serveur seul (sans curl_cffi) doit
 laisser `IMPERSONATE` vide, sinon yt-dlp échoue faute de backend d'impersonation.
+
+### Tests automatisés
+
+```bash
+npm test
+```
+
+Exécute les vérifications syntaxiques, d'intégrité UI/DOM/player, du PIN par défaut (`4566`), des profils (isolation, partage, mots de passe), de la bibliothèque Tube et du tunnel Tor SOCKS5.
 
 ---
 

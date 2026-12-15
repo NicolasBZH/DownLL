@@ -6,9 +6,18 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0f1226",
-  "theme_color": "#5b8cff",
+  "background_color": "#0f0f0f",
+  "theme_color": "#0f0f0f",
   "lang": "fr",
+  "share_target": {
+    "action": "/",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
   "icons": [
     {
       "src": "/icons/icon-192.png",

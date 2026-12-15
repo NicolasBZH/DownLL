@@ -1,0 +1,734 @@
+'use strict';
+
+/**
+ * Suite de tests automatisés de DownLL (`npm test`).
+ * Couvre : syntaxe JS, auth HTTPS Secure, bibliothèque Tube (persistance, Range,
+ * renommage, upload, quota, suppression), Tor (SOCKS5 + ControlPort + /api/tor/ip
+ * + /api/thumb-proxy anti-SSRF), lots/audio et intégrité UI/player.
+ */
+
+const assert = require('assert');
+const fs = require('fs');
+const http = require('http');
+const net = require('net');
+const os = require('os');
+const path = require('path');
+const { spawn, spawnSync } = require('child_process');
+
+const ROOT = path.resolve(__dirname, '..');
+const SERVER_JS = path.join(ROOT, 'server.js');
+
+// ---------------------------------------------------------------------------
+// 1. Vérification syntaxique de tous les fichiers JS
+// ---------------------------------------------------------------------------
+function checkSyntax() {
+  const dirs = ['', 'lib', 'public', 'extension', 'scripts', 'test'];
+  let count = 0;
+  for (const d of dirs) {
+    const fullDir = path.join(ROOT, d);
+    if (!fs.existsSync(fullDir)) continue;
+    for (const f of fs.readdirSync(fullDir)) {
+      if (!f.endsWith('.js')) continue;
+      const p = path.join(fullDir, f);
+      const r = spawnSync(process.execPath, ['--check', p], { encoding: 'utf8' });
+      assert.strictEqual(r.status, 0, `Erreur syntaxe dans ${p}:\n${r.stderr}`);
+      count++;
+    }
+  }
+  console.log(`[1/6] Syntaxe JS OK (${count} fichiers)`);
+}
+
+// ---------------------------------------------------------------------------
+// 2. Vérification UI / Player / DOM
+// ---------------------------------------------------------------------------
+function checkUiAndPlayerAssets() {
+  const indexHtml = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  const requiredIndexIds = [
+    'form', 'url', 'analyze', 'result', 'thumb', 'title', 'sub', 'qualities',
+    'download', 'saveToTube', 'progress', 'barFill', 'progressText', 'cancel',
+    'getfile', 'watchInTube', 'error', 'downloads', 'dlList', 'dlRefresh',
+    'install', 'extBtn', 'extHint', 'iosHint', 'iosHintClose', 'proxyRow',
+    'proxyToggle', 'playlistToggle', 'batchToggleBtn', 'batchCard', 'batchUrls',
+    'batchQuality', 'batchStart', 'tabDl', 'tabBrowser', 'tabTube', 'logout',
+    'view-dl', 'view-browser', 'ytMenuBtn', 'ytSidebarBg', 'torBtn', 'torNewIpBtn',
+    'bvBack', 'bvForward', 'bvReload', 'bvForm', 'bvUrl', 'bvQuality',
+    'bvTorRow', 'bvTor', 'bvNewIp', 'bvHd', 'bvKeyboard', 'bvDownload',
+    'bvCanvas', 'bvVideo', 'bvKeys', 'bvStatus',
+  ];
+  for (const id of requiredIndexIds) {
+    assert.ok(new RegExp(`id=["']${id}["']`).test(indexHtml), `ID manquant #${id} dans public/index.html`);
+  }
+  assert.ok(/<div class="quality">[\s\S]*id="qualities"[\s\S]*<\/div>/.test(indexHtml));
+
+  for (const rel of ['public/index.html', 'public/tube.html', 'public/watch.html']) {
+    const h = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    assert.ok(h.includes('id="torBtn"') && h.includes('src="/tor-ui.js"'), `${rel} doit inclure tor-ui.js`);
+    assert.ok(h.includes('id="profileBtn"') && h.includes('src="/profile-ui.js"'), `${rel} doit inclure profile-ui.js`);
+    assert.ok(h.includes('yt-bottom-nav'), `${rel} doit inclure yt-bottom-nav`);
+  }
+
+  const tubeHtml = fs.readFileSync(path.join(ROOT, 'public', 'tube.html'), 'utf8');
+  for (const needle of ['data-filter="shared"', 'id="ytSelectBtn"', 'id="ytSelectBar"', 'id="ytBulkShare"']) {
+    assert.ok(tubeHtml.includes(needle), `tube.html manque ${needle}`);
+  }
+
+  const watchHtml = fs.readFileSync(path.join(ROOT, 'public', 'watch.html'), 'utf8');
+  for (const needle of [
+    'src="/player.js"', 'DownLLPlayer.attach', 'playsinline', 'webkit-playsinline',
+    'ytAutoplay', 'ytRename', 'ytFav', 'ytShare', 'ytTheater', 'ytClipPanel',
+    'ytMp3', 'ytTags', 'ytProfileShare', 'ytSubUpload', 'ytSubFile', 'ytSharedBadge',
+  ]) {
+    assert.ok(watchHtml.includes(needle), `watch.html manque ${needle}`);
+  }
+
+  const loginHtml = fs.readFileSync(path.join(ROOT, 'public', 'login.html'), 'utf8');
+  for (const needle of ['pin-dots', 'data-digit', 'pinSection', 'pwSection']) {
+    assert.ok(loginHtml.includes(needle), `login.html manque ${needle}`);
+  }
+
+  const tubeCss = fs.readFileSync(path.join(ROOT, 'public', 'tube.css'), 'utf8');
+  for (const sel of [
+    '.vp-bar', '.vp-progress-wrap', '.vp-seek-ripple', '.vp-fs', '.vp-menu',
+    '.vp-fs-top', '.vp-sleep-select', '.vp-unlock-btn', '.vp-cc-btn',
+    '.vp-tooltip-thumb', '.yt-bottom-nav', '.yt-tor-btn', '.yt-toast',
+    '.yt-profile-btn', '.yt-modal', '.yt-select-bar', '.yt-card-check',
+  ]) {
+    assert.ok(tubeCss.includes(sel), `tube.css manque ${sel}`);
+  }
+  assert.ok(!tubeCss.includes('.vp-center'), 'tube.css ne doit plus contenir .vp-center');
+
+  const playerJs = fs.readFileSync(path.join(ROOT, 'public', 'player.js'), 'utf8');
+  assert.ok(!playerJs.includes('vp-center') && !playerJs.includes('vp-play-big'), 'player.js ne doit plus avoir de boutons au centre');
+  assert.ok(
+    playerJs.includes('vp-fs-title') && playerJs.includes('vp-sleep-select') &&
+    playerJs.includes('vp-lock-btn') && playerJs.includes('vp-unlock-btn') &&
+    playerJs.includes('vp-cc-btn') && playerJs.includes('setStoryboard'),
+    'player.js manque des contrôles attendus'
+  );
+
+  const swJs = fs.readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');
+  assert.ok(swJs.includes('downll-v25') && swJs.includes("'/profile-ui.js'"), 'sw.js doit mettre à jour le cache');
+
+  const genIconsJs = fs.readFileSync(path.join(ROOT, 'scripts', 'gen-icons.js'), 'utf8');
+  assert.ok(!genIconsJs.includes('5b -> 7c'), 'gen-icons.js doit utiliser le thème sombre/rouge');
+
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'public', 'manifest.json'), 'utf8'));
+  assert.ok(manifest.share_target && manifest.share_target.action === '/', 'manifest.json doit définir share_target');
+
+  const appJs = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+  assert.ok(appJs.includes("'2160'") && appJs.includes("'1440'"), 'app.js doit proposer 4K/2K');
+  assert.ok(indexHtml.includes('value="2160"') && indexHtml.includes('value="1440"') && indexHtml.includes('id="pasteBtn"') && indexHtml.includes('id="dlClear"') && indexHtml.includes('id="subsToggle"'), 'index.html manque un élément attendu');
+
+  const extHtml = fs.readFileSync(path.join(ROOT, 'extension', 'popup.html'), 'utf8');
+  assert.ok(extHtml.includes('id="quality"') && extHtml.includes('id="tor"') && extHtml.includes('id="subs"'), 'extension/popup.html doit proposer qualité/Tor/sous-titres');
+
+  const legacy = ['#0f1226', '#5b8cff', '#7c3ad6', '#1d2142', '#11142e'];
+  for (const rel of ['public/index.html', 'public/style.css', 'public/login.html', 'public/manifest.json', 'extension/popup.html']) {
+    const txt = fs.readFileSync(path.join(ROOT, rel), 'utf8').toLowerCase();
+    for (const hex of legacy) assert.ok(!txt.includes(hex), `Ancienne couleur ${hex} trouvée dans ${rel}`);
+  }
+  console.log('[2/6] Intégrité UI, DOM & Player OK');
+}
+
+// ---------------------------------------------------------------------------
+// Helpers HTTP / Serveur
+// ---------------------------------------------------------------------------
+function req(port, urlPath, { method = 'GET', headers = {}, body = null } = {}) {
+  return new Promise((resolve, reject) => {
+    const hdrs = { ...headers };
+    let payload = body;
+    if (body && typeof body === 'object' && !Buffer.isBuffer(body)) {
+      payload = JSON.stringify(body);
+      hdrs['Content-Type'] = hdrs['Content-Type'] || 'application/json';
+      hdrs['Content-Length'] = Buffer.byteLength(payload);
+    } else if (Buffer.isBuffer(body)) {
+      hdrs['Content-Length'] = body.length;
+    }
+    const r = http.request({ host: '127.0.0.1', port, path: urlPath, method, headers: hdrs }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        const buf = Buffer.concat(chunks);
+        let json = null;
+        try { json = JSON.parse(buf.toString('utf8')); } catch {}
+        resolve({ status: res.statusCode, headers: res.headers, body: buf, text: buf.toString('utf8'), json });
+      });
+    });
+    r.on('error', reject);
+    if (payload != null) r.write(payload);
+    r.end();
+  });
+}
+
+function startServer(port, env = {}) {
+  const merged = {
+    ...process.env,
+    PORT: String(port),
+    BROWSER: '0',
+    AUTH_PASSWORD: '',
+    ...env,
+  };
+  for (const [k, v] of Object.entries(merged)) {
+    if (v === undefined) delete merged[k];
+  }
+  return spawn(process.execPath, [SERVER_JS], {
+    cwd: ROOT,
+    env: merged,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
+async function waitHealth(port) {
+  for (let i = 0; i < 40; i++) {
+    try {
+      const r = await req(port, '/api/health');
+      if (r.status === 200) return r.json;
+    } catch {
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  }
+  throw new Error('Serveur non prêt à temps');
+}
+
+async function stopServer(child) {
+  if (!child || child.exitCode !== null) return;
+  await new Promise((resolve) => {
+    const t = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} resolve(); }, 3000);
+    child.once('exit', () => { clearTimeout(t); resolve(); });
+    try { child.kill('SIGTERM'); } catch { resolve(); }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 3. Tests Tube : persistance, Range, renommage, upload, quota, TUNE=0
+// ---------------------------------------------------------------------------
+async function testTubeAndQuota() {
+  const PORT = 3461;
+  const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'downll-test-tube-'));
+  const tmpDir = path.join(tmpBase, 'tmp');
+  const mediaDir = path.join(tmpBase, 'media');
+  fs.mkdirSync(tmpDir, { recursive: true });
+  fs.mkdirSync(mediaDir, { recursive: true });
+
+  const sampleBuf = Buffer.concat(
+    Array.from({ length: 800 }, () => Buffer.from(Array.from({ length: 256 }, (_, i) => i)))
+  ); // 204800 bytes (~0.2 Mo)
+  fs.writeFileSync(path.join(mediaDir, 'Sample_One.mp4'), sampleBuf);
+
+  let child = startServer(PORT, { TMP_DIR: tmpDir, MEDIA_DIR: mediaDir, TUBE: '1' });
+  try {
+    const h = await waitHealth(PORT);
+    assert.strictEqual(h.tube, true);
+    assert.strictEqual(h.videos, 1);
+
+    let r = await req(PORT, '/api/tube/videos');
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.json.videos.length, 1);
+    const vid = r.json.videos[0].id;
+    assert.strictEqual(r.json.videos[0].size, sampleBuf.length);
+    assert.strictEqual(r.json.totalBytes, sampleBuf.length);
+
+    // Renommage, favoris & tags
+    r = await req(PORT, `/api/tube/${vid}`, {
+      method: 'PATCH',
+      body: { title: 'Nouveau Titre', favorite: true, tags: ['Musique', 'Tuto', 'musique', '#Clip'] },
+    });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.json.video.title, 'Nouveau Titre');
+    assert.strictEqual(r.json.video.favorite, true);
+    assert.deepStrictEqual(r.json.video.tags, ['Musique', 'Tuto', 'Clip']);
+
+    // Miniature + durée + sous-titre VTT + persistance au redémarrage
+    const png = 'data:image/png;base64,' + Buffer.alloc(150, 0x42).toString('base64');
+    assert.strictEqual((await req(PORT, `/api/tube/thumb/${vid}`, { method: 'POST', body: { dataUrl: png } })).status, 200);
+    assert.strictEqual((await req(PORT, `/api/tube/duration/${vid}`, { method: 'POST', body: { seconds: 90 } })).status, 200);
+    fs.writeFileSync(path.join(mediaDir, `${vid}.fr.vtt`), 'WEBVTT\n\n00:00.000 --> 00:02.000\nBonjour\n');
+
+    await stopServer(child);
+    child = startServer(PORT, { TMP_DIR: tmpDir, MEDIA_DIR: mediaDir, TUBE: '1' });
+    await waitHealth(PORT);
+
+    r = await req(PORT, '/api/tube/videos');
+    assert.strictEqual(r.json.videos[0].id, vid);
+    assert.strictEqual(r.json.videos[0].title, 'Nouveau Titre');
+    assert.strictEqual(r.json.videos[0].favorite, true);
+    assert.deepStrictEqual(r.json.videos[0].tags, ['Musique', 'Tuto', 'Clip']);
+    assert.strictEqual(r.json.videos[0].subs.length, 1);
+    assert.strictEqual(r.json.videos[0].subs[0].lang, 'fr');
+    assert.strictEqual(r.json.videos[0].duration, 90);
+    assert.strictEqual(r.json.videos[0].thumb, `/api/tube/thumb/${vid}`);
+
+    r = await req(PORT, `/api/tube/sub/${vid}/fr`);
+    assert.strictEqual(r.status, 200);
+    assert.match(String(r.headers['content-type'] || ''), /text\/vtt/);
+    assert.ok(r.text.includes('WEBVTT'));
+
+    // Endpoints MP3 / Clip & nettoyage / retry jobs
+    const mp3Res = await req(PORT, `/api/tube/mp3/${vid}`);
+    assert.ok(mp3Res.status === 503 || mp3Res.status === 200);
+    assert.strictEqual((await req(PORT, `/api/tube/mp3/unknown`)).status, 404);
+    const clipBad = await req(PORT, `/api/tube/clip/${vid}?start=20&end=10`);
+    assert.ok(clipBad.status === 400 || clipBad.status === 503);
+    assert.strictEqual((await req(PORT, `/api/tube/clip/unknown?start=0&end=5`)).status, 404);
+    assert.strictEqual((await req(PORT, '/api/retry/nonexistent', { method: 'POST' })).status, 404);
+    const clrRes = await req(PORT, '/api/jobs', { method: 'DELETE' });
+    assert.strictEqual(clrRes.status, 200);
+    assert.strictEqual(clrRes.json.ok, true);
+
+    // Streaming & Range
+    r = await req(PORT, `/api/tube/stream/${vid}`);
+    assert.strictEqual(r.status, 200);
+    assert.match(r.headers['content-disposition'], /^inline;/);
+    assert.ok(r.body.equals(sampleBuf));
+
+    r = await req(PORT, `/api/tube/stream/${vid}?download=1`);
+    assert.strictEqual(r.status, 200);
+    assert.match(r.headers['content-disposition'], /^attachment;/);
+
+    r = await req(PORT, `/api/tube/stream/${vid}`, { headers: { Range: 'bytes=100-199' } });
+    assert.strictEqual(r.status, 206);
+    assert.ok(r.body.equals(sampleBuf.subarray(100, 200)));
+
+    r = await req(PORT, `/api/tube/stream/${vid}`, { headers: { Range: 'bytes=-10' } });
+    assert.strictEqual(r.status, 206);
+    assert.ok(r.body.equals(sampleBuf.subarray(sampleBuf.length - 10)));
+
+    r = await req(PORT, `/api/tube/stream/${vid}`, { headers: { Range: 'bytes=100-999999999' } });
+    assert.strictEqual(r.status, 206);
+    assert.ok(r.body.equals(sampleBuf.subarray(100)));
+
+    r = await req(PORT, `/api/tube/stream/${vid}`, { headers: { Range: 'bytes=999999999-' } });
+    assert.strictEqual(r.status, 416);
+
+    // Upload MP4 direct
+    const uploadBuf = Buffer.alloc(4096, 0x7a);
+    r = await req(PORT, '/api/tube/upload', {
+      method: 'POST',
+      headers: { 'X-File-Name': encodeURIComponent('Mon Import.mp4') },
+      body: uploadBuf,
+    });
+    assert.strictEqual(r.status, 201);
+    const vid2 = r.json.video.id;
+    assert.strictEqual(r.json.video.size, uploadBuf.length);
+
+    // Rafale 70 GET (pas de 429)
+    const burst = await Promise.all(Array.from({ length: 70 }, () => req(PORT, '/api/tube/videos')));
+    assert.ok(burst.every((x) => x.status === 200));
+
+    // Suppression
+    assert.strictEqual((await req(PORT, `/api/tube/${vid}`, { method: 'DELETE' })).status, 200);
+    assert.strictEqual((await req(PORT, `/api/tube/${vid2}`, { method: 'DELETE' })).status, 200);
+    assert.deepStrictEqual(fs.readdirSync(mediaDir).filter((x) => x !== 'profiles.json'), []);
+
+    // Quota disque MAX_MEDIA_GB (ex. 0.0001 Go ~ 107 Ko) : l'ancienne vidéo est purgée
+    await stopServer(child);
+    child = startServer(PORT, { TMP_DIR: tmpDir, MEDIA_DIR: mediaDir, TUBE: '1', MAX_MEDIA_GB: '0.0001' });
+    await waitHealth(PORT);
+    const chunkA = Buffer.alloc(70000, 0x11);
+    const chunkB = Buffer.alloc(70000, 0x22);
+    const upA = await req(PORT, '/api/tube/upload', { method: 'POST', headers: { 'X-File-Name': 'A.mp4' }, body: chunkA });
+    assert.strictEqual(upA.status, 201);
+    await new Promise((r2) => setTimeout(r2, 20));
+    const upB = await req(PORT, '/api/tube/upload', { method: 'POST', headers: { 'X-File-Name': 'B.mp4' }, body: chunkB });
+    assert.strictEqual(upB.status, 201);
+    const listAfterQuota = (await req(PORT, '/api/tube/videos')).json.videos;
+    assert.strictEqual(listAfterQuota.length, 1);
+    assert.strictEqual(listAfterQuota[0].id, upB.json.video.id);
+
+    // TUBE=0
+    await stopServer(child);
+    child = startServer(PORT, { TMP_DIR: tmpDir, MEDIA_DIR: mediaDir, TUBE: '0' });
+    await waitHealth(PORT);
+    assert.strictEqual((await req(PORT, '/tube')).status, 404);
+    assert.strictEqual((await req(PORT, '/api/tube/videos')).status, 404);
+
+    console.log('[3/6] Tube, Range, Rename, Upload & Quota OK');
+  } finally {
+    await stopServer(child);
+    fs.rmSync(tmpBase, { recursive: true, force: true });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 4. Tests Tor (tunnel SOCKS5 réel, ControlPort, /api/tor/ip, /api/thumb-proxy) + Batch + Auth HTTPS
+// ---------------------------------------------------------------------------
+async function testTorBatchAndAuth() {
+  const PORT = 3462;
+  const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'downll-test-tor-'));
+  const tmpDir = path.join(tmpBase, 'tmp');
+  const mediaDir = path.join(tmpBase, 'media');
+  fs.mkdirSync(tmpDir, { recursive: true });
+  fs.mkdirSync(mediaDir, { recursive: true });
+
+  // Serveur HTTP cible simulant check.torproject.org/api/ip
+  const mockIpServer = http.createServer((rq, rs) => {
+    rs.setHeader('Content-Type', 'application/json');
+    rs.end(JSON.stringify({ IsTor: true, IP: '185.220.101.42' }));
+  });
+  await new Promise((r) => mockIpServer.listen(0, '127.0.0.1', r));
+  const mockIpPort = mockIpServer.address().port;
+
+  // Tunnel SOCKS5 local capable de relayer CONNECT vers 127.0.0.1:mockIpPort
+  const socksServer = net.createServer((client) => {
+    client.on('error', () => {});
+    let stage = 0;
+    let buf = Buffer.alloc(0);
+    let remote = null;
+    client.on('data', (chunk) => {
+      if (stage === 2 && remote) {
+        remote.write(chunk);
+        return;
+      }
+      buf = Buffer.concat([buf, chunk]);
+      if (stage === 0 && buf.length >= 3) {
+        buf = buf.subarray(3);
+        stage = 1;
+        client.write(Buffer.from([0x05, 0x00]));
+      }
+      if (stage === 1 && buf.length >= 7) {
+        const atyp = buf[3];
+        if (atyp === 0x03) {
+          const len = buf[4];
+          if (buf.length < 7 + len) return;
+          const port = buf.readUInt16BE(5 + len);
+          const rest = buf.subarray(7 + len);
+          stage = 2;
+          remote = net.connect({ host: '127.0.0.1', port }, () => {
+            client.write(Buffer.from([0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 0]));
+            if (rest.length) remote.write(rest);
+          });
+          remote.on('data', (d) => { if (!client.destroyed) client.write(d); });
+          remote.on('end', () => client.end());
+          remote.on('error', () => client.destroy());
+          client.on('end', () => remote && remote.end());
+        }
+      }
+    });
+  });
+
+  const ctlServer = net.createServer((sock) => {
+    sock.on('error', () => {});
+    let buf = '';
+    sock.on('data', (c) => {
+      buf += c.toString();
+      let nl;
+      while ((nl = buf.indexOf('\n')) !== -1) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (line.startsWith('AUTHENTICATE') || line === 'SIGNAL NEWNYM') sock.write('250 OK\r\n');
+        else if (line === 'QUIT') { sock.write('250 OK\r\n'); sock.end(); }
+      }
+    });
+  });
+
+  await new Promise((r) => socksServer.listen(0, '127.0.0.1', r));
+  await new Promise((r) => ctlServer.listen(0, '127.0.0.1', r));
+  const socksPort = socksServer.address().port;
+  const ctlPort = ctlServer.address().port;
+
+  let child = startServer(PORT, {
+    TMP_DIR: tmpDir,
+    MEDIA_DIR: mediaDir,
+    PROXY: `socks5h://127.0.0.1:${socksPort}`,
+    TOR_CONTROL: `127.0.0.1:${ctlPort}`,
+    TOR_CONTROL_PASSWORD: 'pw',
+    TOR_IP_URL: `http://127.0.0.1:${mockIpPort}/api/ip`,
+    AUTH_PASSWORD: 'secret',
+    TRUST_PROXY: '1',
+  });
+
+  try {
+    await waitHealth(PORT);
+
+    // 1. Auth cookie HTTPS Secure flag
+    const unauth = await req(PORT, '/api/tor');
+    assert.strictEqual(unauth.status, 401);
+
+    const loginHttp = await req(PORT, '/api/login', { method: 'POST', body: { password: 'secret' } });
+    assert.strictEqual(loginHttp.status, 200);
+    const cookieHttp = String(loginHttp.headers['set-cookie'] || '');
+    assert.ok(!/;\s*Secure/i.test(cookieHttp), 'HTTP ne doit pas mettre Secure');
+
+    const loginHttps = await req(PORT, '/api/login', {
+      method: 'POST',
+      headers: { 'X-Forwarded-Proto': 'https' },
+      body: { password: 'secret' },
+    });
+    assert.strictEqual(loginHttps.status, 200);
+    const cookieHttps = String(loginHttps.headers['set-cookie'] || '');
+    assert.ok(/;\s*Secure/i.test(cookieHttps), 'HTTPS doit ajouter Secure au cookie');
+    const authCookie = cookieHttps.split(';')[0];
+
+    // 2. Tor endpoints + IP check via tunnel SOCKS5
+    let r = await req(PORT, '/api/tor', { method: 'POST', headers: { Cookie: authCookie }, body: { enabled: true } });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.json.enabled, true);
+
+    r = await req(PORT, '/api/tor/ip', { headers: { Cookie: authCookie } });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.json.ip, '185.220.101.42');
+    assert.strictEqual(r.json.isTor, true);
+
+    r = await req(PORT, '/api/tor/newip', { method: 'POST', headers: { Cookie: authCookie } });
+    assert.strictEqual(r.status, 200);
+
+    // 3. Anti-SSRF sur /api/thumb-proxy
+    r = await req(PORT, '/api/thumb-proxy?url=' + encodeURIComponent('http://127.0.0.1:3462/api/health'), {
+      headers: { Cookie: authCookie },
+    });
+    assert.strictEqual(r.status, 400);
+
+    // 4. Validation /api/download-batch (4K, 2K, audio acceptés dans QUALITY_PRESETS)
+    for (const q of ['2160', '1440', 'audio']) {
+      r = await req(PORT, '/api/download-batch', {
+        method: 'POST',
+        headers: { Cookie: authCookie },
+        body: { urls: ['not-a-url'], quality: q },
+      });
+      assert.strictEqual(r.status, 400);
+      assert.strictEqual(r.json.error, 'Aucune URL valide.', `Qualité ${q} refusée`);
+    }
+
+    console.log('[4/6] Tor SOCKS5 tunnel, Exit IP, Auth Secure cookie, SSRF & Batch OK');
+  } finally {
+    await stopServer(child);
+    try { socksServer.close(); } catch {}
+    try { ctlServer.close(); } catch {}
+    try { mockIpServer.close(); } catch {}
+    fs.rmSync(tmpBase, { recursive: true, force: true });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 5. PIN 4566 par défaut, en-têtes sécurité & Profils (isolement, partage, mdp, bulk, SRT)
+// ---------------------------------------------------------------------------
+async function testDefaultPinAndProfiles() {
+  const PORT = 3463;
+  const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'downll-test-prof-'));
+  const tmpDir = path.join(tmpBase, 'tmp');
+  const mediaDir = path.join(tmpBase, 'media');
+  fs.mkdirSync(tmpDir, { recursive: true });
+  fs.mkdirSync(mediaDir, { recursive: true });
+
+  // Serveur sans AUTH_PIN ni AUTH_PASSWORD -> PIN par défaut 4566
+  let child = startServer(PORT, {
+    TMP_DIR: tmpDir,
+    MEDIA_DIR: mediaDir,
+    TUBE: '1',
+    AUTH_PASSWORD: undefined,
+    AUTH_PIN: undefined,
+  });
+
+  try {
+    await waitHealth(PORT);
+    const hRes = await req(PORT, '/api/health');
+    assert.strictEqual(hRes.status, 200);
+    assert.strictEqual(hRes.json.auth, true);
+    assert.strictEqual(hRes.json.pinMode, true);
+    assert.strictEqual(hRes.json.authed, false);
+    assert.strictEqual(hRes.headers['x-content-type-options'], 'nosniff');
+    assert.strictEqual(hRes.headers['x-frame-options'], 'SAMEORIGIN');
+    assert.strictEqual(hRes.headers['referrer-policy'], 'no-referrer');
+    assert.strictEqual(hRes.headers['x-powered-by'], undefined);
+
+    assert.strictEqual((await req(PORT, '/api/tube/videos')).status, 401);
+    assert.strictEqual((await req(PORT, '/api/login', { method: 'POST', body: { pin: '0000' } })).status, 401);
+
+    const loginRes = await req(PORT, '/api/login', { method: 'POST', body: { pin: '4566' } });
+    assert.strictEqual(loginRes.status, 200);
+    const authCookie = String(loginRes.headers['set-cookie'][0] || '').split(';')[0];
+    assert.ok(authCookie.startsWith('downll_auth='));
+
+    // Liste initiale : profil Principal par défaut
+    let r = await req(PORT, '/api/profiles', { headers: { Cookie: authCookie } });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.json.activeId, 'default');
+    assert.strictEqual(r.json.profiles.length, 1);
+
+    // Upload d'une vidéo dans Principal
+    const bufA = Buffer.alloc(4096, 0x33);
+    r = await req(PORT, '/api/tube/upload', {
+      method: 'POST',
+      headers: { Cookie: authCookie, 'X-File-Name': 'Principal_Vid.mp4' },
+      body: bufA,
+    });
+    assert.strictEqual(r.status, 201);
+    const vidA = r.json.video.id;
+
+    // Création profil Alice (libre) & Bob (protégé par mot de passe)
+    const aliceRes = await req(PORT, '/api/profiles', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { name: 'Alice' },
+    });
+    assert.strictEqual(aliceRes.status, 201);
+    const aliceId = aliceRes.json.profile.id;
+
+    const bobRes = await req(PORT, '/api/profiles', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { name: 'Bob', password: 'secret123' },
+    });
+    assert.strictEqual(bobRes.status, 201);
+    assert.strictEqual(bobRes.json.profile.hasPassword, true);
+    const bobId = bobRes.json.profile.id;
+
+    // Verrouillage mot de passe de Bob
+    assert.strictEqual(
+      (await req(PORT, '/api/profiles/select', {
+        method: 'POST',
+        headers: { Cookie: authCookie },
+        body: { id: bobId },
+      })).status,
+      403
+    );
+    assert.strictEqual(
+      (await req(PORT, '/api/profiles/select', {
+        method: 'POST',
+        headers: { Cookie: authCookie },
+        body: { id: bobId, password: 'wrong' },
+      })).status,
+      403
+    );
+    const bobSel = await req(PORT, '/api/profiles/select', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { id: bobId, password: 'secret123' },
+    });
+    assert.strictEqual(bobSel.status, 200);
+    const bobProfCookie = String(bobSel.headers['set-cookie'][0] || '').split(';')[0];
+    const bobCookies = `${authCookie}; ${bobProfCookie}`;
+
+    // Isolement de Bob avant partage
+    r = await req(PORT, '/api/tube/videos', { headers: { Cookie: bobCookies } });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.json.videos.length, 0);
+    assert.strictEqual((await req(PORT, `/api/tube/stream/${vidA}`, { headers: { Cookie: bobCookies } })).status, 404);
+
+    // Partage de Principal -> Bob
+    r = await req(PORT, `/api/tube/${vidA}/share`, {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { profileIds: [bobId] },
+    });
+    assert.strictEqual(r.status, 200);
+    assert.deepStrictEqual(r.json.video.sharedWith, [bobId]);
+
+    // Bob voit la vidéo partagée, la stream, ne peut pas la renommer, peut la retirer sans affecter Principal
+    r = await req(PORT, '/api/tube/videos', { headers: { Cookie: bobCookies } });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.json.videos.length, 1);
+    assert.strictEqual(r.json.videos[0].isOwner, false);
+    assert.strictEqual(r.json.videos[0].sharedBy.name, 'Principal');
+
+    assert.strictEqual((await req(PORT, `/api/tube/stream/${vidA}`, { headers: { Cookie: bobCookies } })).status, 200);
+    assert.strictEqual(
+      (await req(PORT, `/api/tube/${vidA}`, {
+        method: 'PATCH',
+        headers: { Cookie: bobCookies },
+        body: { title: 'Interdit' },
+      })).status,
+      403
+    );
+    const unshareRes = await req(PORT, `/api/tube/${vidA}`, { method: 'DELETE', headers: { Cookie: bobCookies } });
+    assert.strictEqual(unshareRes.status, 200);
+    assert.strictEqual(unshareRes.json.unshared, true);
+    assert.strictEqual((await req(PORT, '/api/tube/videos', { headers: { Cookie: bobCookies } })).json.videos.length, 0);
+    assert.strictEqual((await req(PORT, '/api/tube/videos', { headers: { Cookie: authCookie } })).json.videos.length, 1);
+
+    // Import sous-titres .srt convertis en WEBVTT
+    r = await req(PORT, `/api/tube/sub/${vidA}`, {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { lang: 'fr', content: '1\n00:00:01,500 --> 00:00:03,000\nSalut\n' },
+    });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.json.subs[0].lang, 'fr');
+    const subRes = await req(PORT, `/api/tube/sub/${vidA}/fr`, { headers: { Cookie: authCookie } });
+    assert.strictEqual(subRes.status, 200);
+    assert.ok(subRes.text.includes('WEBVTT') && subRes.text.includes('00:00:01.500 --> 00:00:03.000'));
+
+    // Actions groupées (bulk tag, share, delete)
+    const upB = await req(PORT, '/api/tube/upload', {
+      method: 'POST',
+      headers: { Cookie: authCookie, 'X-File-Name': 'Second.mp4' },
+      body: Buffer.alloc(2048, 0x44),
+    });
+    assert.strictEqual(upB.status, 201);
+    const vidB = upB.json.video.id;
+    r = await req(PORT, '/api/tube/bulk', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { action: 'tag', ids: [vidA, vidB], tag: 'Collection' },
+    });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.json.affected, 2);
+    r = await req(PORT, '/api/tube/bulk', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { action: 'share', ids: [vidA], profileIds: [aliceId] },
+    });
+    assert.strictEqual(r.status, 200);
+    r = await req(PORT, '/api/tube/bulk', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { action: 'delete', ids: [vidB] },
+    });
+    assert.strictEqual(r.status, 200);
+
+    // Upload non-MP4 sans ffmpeg + Storyboard
+    const mkvRes = await req(PORT, '/api/tube/upload', {
+      method: 'POST',
+      headers: { Cookie: authCookie, 'X-File-Name': 'clip.mkv' },
+      body: Buffer.alloc(1024, 0x55),
+    });
+    assert.ok(mkvRes.status === 415 || mkvRes.status === 201 || mkvRes.status === 500);
+    const sbRes = await req(PORT, `/api/tube/storyboard/${vidA}`, { headers: { Cookie: authCookie } });
+    assert.ok(sbRes.status === 204 || sbRes.status === 200);
+
+    // Persistance des profils au redémarrage + suppression sécurisée
+    await stopServer(child);
+    child = startServer(PORT, {
+      TMP_DIR: tmpDir,
+      MEDIA_DIR: mediaDir,
+      TUBE: '1',
+      AUTH_PASSWORD: undefined,
+      AUTH_PIN: undefined,
+    });
+    await waitHealth(PORT);
+    r = await req(PORT, '/api/profiles', { headers: { Cookie: authCookie } });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.json.profiles.length, 3);
+
+    assert.strictEqual(
+      (await req(PORT, `/api/profiles/${bobId}`, {
+        method: 'DELETE',
+        headers: { Cookie: authCookie },
+        body: { password: 'bad' },
+      })).status,
+      403
+    );
+    assert.strictEqual(
+      (await req(PORT, `/api/profiles/${bobId}`, {
+        method: 'DELETE',
+        headers: { Cookie: authCookie },
+        body: { password: 'secret123' },
+      })).status,
+      200
+    );
+
+    console.log('[5/6] PIN 4566, En-têtes sécurité, Profils, Partage, Bulk & SRT OK');
+  } finally {
+    await stopServer(child);
+    fs.rmSync(tmpBase, { recursive: true, force: true });
+  }
+}
+
+(async () => {
+  checkSyntax();
+  checkUiAndPlayerAssets();
+  await testTubeAndQuota();
+  await testTorBatchAndAuth();
+  await testDefaultPinAndProfiles();
+  console.log('[6/6] ALL_NPM_TESTS_PASSED');
+})();
