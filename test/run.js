@@ -120,6 +120,16 @@ function checkUiAndPlayerAssets() {
     'hd-browser.js doit supporter tactile, onglets et nettoyage profileDir'
   );
 
+  const serverJs = fs.readFileSync(SERVER_JS, 'utf8');
+  assert.ok(
+    !serverJs.includes('tv_embedded') && !serverJs.includes('fr.*,fr,en.*,en'),
+    'server.js ne doit plus utiliser tv_embedded ni fr.*,fr,en.*,en'
+  );
+  assert.ok(
+    serverJs.includes('--sleep-subtitles') && serverJs.includes('skipSubtitles'),
+    'server.js doit inclure --sleep-subtitles et le repli skipSubtitles'
+  );
+
   const genIconsJs = fs.readFileSync(path.join(ROOT, 'scripts', 'gen-icons.js'), 'utf8');
   assert.ok(!genIconsJs.includes('5b -> 7c'), 'gen-icons.js doit utiliser le thème sombre/rouge');
 

@@ -230,7 +230,7 @@ function impersonateArgs() {
 // format is not available ». Les clients `tv`/`web_safari` fournissent des formats
 // téléchargeables, y compris pour les vidéos à restriction d'âge avec cookies.
 // L'arg est ignoré par les autres extracteurs, donc sans effet hors YouTube.
-const YT_PLAYER_CLIENTS = process.env.YT_PLAYER_CLIENTS || 'default,tv,web_safari,mweb,tv_embedded';
+const YT_PLAYER_CLIENTS = process.env.YT_PLAYER_CLIENTS || 'default,tv,web_safari';
 function youtubeArgs() {
   return YT_PLAYER_CLIENTS ? ['--extractor-args', `youtube:player_client=${YT_PLAYER_CLIENTS}`] : [];
 }
@@ -361,7 +361,7 @@ function pump() {
   }
 }
 
-async function startDownload(job) {
+async function startDownload(job, { skipSubtitles = false } = {}) {
   job.status = 'downloading';
   const jobDir = path.join(TMP_DIR, job.id);
   await fsp.mkdir(jobDir, { recursive: true });
@@ -385,8 +385,17 @@ async function startDownload(job) {
     args.push('--merge-output-format', 'mp4');
     if (HAS_FFMPEG) args.push('--postprocessor-args', 'Merger+ffmpeg:-movflags +faststart');
     if (job.proxy && TUBE_ENABLED) args.push('--write-thumbnail');
-    if (job.subtitles && TUBE_ENABLED) {
-      args.push('--write-subs', '--write-auto-subs', '--sub-langs', 'fr.*,fr,en.*,en', '--sub-format', 'vtt');
+    if (job.subtitles && !skipSubtitles && TUBE_ENABLED) {
+      args.push(
+        '--write-subs',
+        '--write-auto-subs',
+        '--sub-langs',
+        'fr,en,-live_chat',
+        '--sub-format',
+        'vtt/best',
+        '--sleep-subtitles',
+        '2'
+      );
       if (HAS_FFMPEG) args.push('--convert-subs', 'vtt');
     }
   }
@@ -441,8 +450,16 @@ async function startDownload(job) {
         return resolve();
       }
       if (code !== 0) {
-        job.status = 'error';
         const raw = stderrTail.trim() || `yt-dlp a quitté avec le code ${code}.`;
+        if (job.subtitles && !skipSubtitles && /Unable to download video subtitles|subtitles.*429/i.test(raw)) {
+          console.log(`[yt-dlp ${job.id}] sous-titres bloqués (429), reprise sans sous-titres…`);
+          await fsp.rm(jobDir, { recursive: true, force: true }).catch(() => {});
+          job.percent = 0;
+          job.phase = 'download';
+          await startDownload(job, { skipSubtitles: true });
+          return resolve();
+        }
+        job.status = 'error';
         job.error = raw;
         // Sélecteur non satisfait : on sonde les formats réels et on renvoie
         // TOUJOURS un message versionné (le texte anglais brut ne peut plus fuiter :
