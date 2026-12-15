@@ -25,15 +25,21 @@ if [ "${BROWSER_HEADFUL:-0}" = "1" ] && command -v Xvfb >/dev/null 2>&1; then
     sleep 0.3
   done
 
-  # --- Mode HD (vidéo + SON) : PulseAudio + écran dédié :100 (720p) ---
+  # --- Mode HD & Audio temps réel : PulseAudio basse latence + écran :100 ---
   if command -v pulseaudio >/dev/null 2>&1; then
-    echo "→ Mode HD : PulseAudio + écran :100"
+    echo "→ Audio basse latence : PulseAudio + écran :100"
+    if [ -f /etc/pulse/daemon.conf ]; then
+      grep -q '^default-fragments =' /etc/pulse/daemon.conf 2>/dev/null \
+        || printf '\ndefault-fragments = 2\ndefault-fragment-size-msec = 10\navoid-resampling = yes\n' >> /etc/pulse/daemon.conf
+    fi
     grep -q 'sink_name=hd' /etc/pulse/system.pa 2>/dev/null \
       || echo "load-module module-null-sink sink_name=hd" >> /etc/pulse/system.pa
     grep -q 'set-default-sink hd' /etc/pulse/system.pa 2>/dev/null \
       || echo "set-default-sink hd" >> /etc/pulse/system.pa
     pulseaudio --system --daemonize=yes --exit-idle-time=-1 --log-target=file:/tmp/pulse.log 2>/dev/null || true
     export PULSE_SERVER=unix:/run/pulse/native
+    export PULSE_SINK=hd
+    export PULSE_LATENCY_MSEC=20
     Xvfb :100 -screen 0 1280x800x24 -nolisten tcp >/dev/null 2>&1 &
   fi
 fi

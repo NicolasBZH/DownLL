@@ -219,7 +219,7 @@ if (logoutBtn) {
  * Suit un téléchargement lancé depuis le navigateur intégré : bascule sur la vue
  * Téléchargeur et affiche la progression (réutilise le pipeline existant).
  */
-function trackDownloadJob(jobId, label) {
+function trackDownloadJob(jobId, label, opts = {}) {
   showView('dl');
   clearError();
   resetResultUI();
@@ -233,7 +233,7 @@ function trackDownloadJob(jobId, label) {
   progress.classList.remove('hidden');
   cancelBtn.classList.remove('hidden');
   progressText.textContent = 'En file d’attente…';
-  trackProgress(jobId);
+  trackProgress(jobId, opts);
 }
 
 window.DownLL = Object.assign(window.DownLL || {}, { showView, trackDownloadJob });
@@ -776,6 +776,8 @@ function startJobsPolling() {
     if (!document.hidden) pollJobs();
   }, 2000);
 }
+
+window.DownLL = Object.assign(window.DownLL || {}, { pollJobs });
 
 if (dlRefresh) dlRefresh.addEventListener('click', pollJobs);
 if (dlClear) {

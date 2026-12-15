@@ -193,68 +193,121 @@
           <!-- ===================== VUE : NAVIGATEUR ===================== -->
           <div id="view-browser" class="view hidden">
             <div id="bvShell" class="bv-shell">
-              <div class="bv-tabbar">
-                <div id="bvTabs" class="bv-tabs" role="tablist"></div>
-                <button id="bvTabAdd" class="bv-btn bv-tab-add" type="button" title="Nouvel onglet" aria-label="Nouvel onglet">+</button>
-              </div>
-              <div id="bvBookmarks" class="bv-bookmarks" aria-label="Favoris rapides"></div>
-              <div class="bv-toolbar card">
-                <div class="bv-nav">
-                  <button id="bvBack" class="bv-btn" type="button" title="Précédent">◀</button>
-                  <button id="bvForward" class="bv-btn" type="button" title="Suivant">▶</button>
-                  <button id="bvReload" class="bv-btn" type="button" title="Recharger">⟳</button>
+              <div class="bv-chrome">
+                <div class="bv-tabbar">
+                  <div id="bvTabs" class="bv-tabs" role="tablist"></div>
+                  <button id="bvTabAdd" class="bv-btn bv-tab-add" type="button" title="Nouvel onglet" aria-label="Nouvel onglet">
+                    <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+                  </button>
+                  <div id="bvStateBadges" class="bv-state-badges"></div>
                 </div>
-                <form id="bvForm" class="bv-address">
-                  <input id="bvUrl" type="text" inputmode="url" autocomplete="off" placeholder="Rechercher ou saisir une adresse…" />
-                  <button id="bvBookmarkBtn" class="bv-addr-btn" type="button" title="Épingler aux favoris" aria-label="Épingler aux favoris">☆</button>
-                </form>
-                <div class="bv-tools">
-                  <select id="bvQuality" class="bv-quality" title="Qualité du flux vidéo">
-                    <option value="auto">Auto</option>
-                    <option value="high">Net</option>
-                    <option value="low">Fluide</option>
-                  </select>
-                  <label id="bvTorRow" class="bv-tor hidden" title="Router le navigateur via Tor">
-                    <input type="checkbox" id="bvTor" />
-                    <span>Tor</span>
-                  </label>
-                  <button id="bvNewIp" class="bv-btn hidden" type="button" title="Nouvelle IP de sortie Tor">🔄</button>
-                  <button id="bvHd" class="bv-btn hidden" type="button" title="HD + son (vidéo fluide)">HD</button>
-                  <button id="bvAdblock" class="bv-btn active" type="button" aria-pressed="true" title="Bloqueur de pubs et popups">🛡</button>
-                  <button id="bvMobile" class="bv-btn" type="button" aria-pressed="false" title="Basculer vue Mobile / PC">📱</button>
-                  <button id="bvPrivate" class="bv-btn" type="button" aria-pressed="false" title="Mode privé (sans cookies enregistrés)">🕵️</button>
-                  <button id="bvClearCookies" class="bv-btn" type="button" title="Effacer les cookies de session">🧹</button>
-                  <button id="bvPaste" class="bv-btn" type="button" title="Coller le presse-papiers dans la page">📋</button>
-                  <button id="bvMute" class="bv-btn hidden" type="button" title="Couper / rétablir le son (HD)">🔊</button>
-                  <button id="bvKeyboard" class="bv-btn" type="button" title="Afficher le clavier">⌨</button>
-                  <button id="bvFullscreen" class="bv-btn" type="button" title="Plein écran">⛶</button>
-                  <div class="bv-dl-wrap">
-                    <button id="bvDownload" class="btn primary bv-dl" type="button" title="Télécharger la page ou un flux détecté">
-                      ⬇<span id="bvStreamBadge" class="bv-stream-badge hidden">0</span>
+
+                <div class="bv-toolbar">
+                  <div class="bv-nav">
+                    <button id="bvBack" class="bv-btn" type="button" title="Précédent" aria-label="Précédent">
+                      <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
                     </button>
-                    <div id="bvDlMenu" class="bv-dl-menu hidden" role="menu">
-                      <div class="bv-dl-row">
-                        <label for="bvDlQuality">Qualité</label>
-                        <select id="bvDlQuality" class="bv-dl-select">
-                          <option value="best">Meilleure (MP4)</option>
-                          <option value="2160">4K (2160p)</option>
-                          <option value="1440">2K (1440p)</option>
-                          <option value="1080">1080p</option>
-                          <option value="720">720p</option>
-                          <option value="480">480p</option>
-                          <option value="audio">Audio (MP3)</option>
-                        </select>
+                    <button id="bvForward" class="bv-btn" type="button" title="Suivant" aria-label="Suivant">
+                      <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+                    </button>
+                    <button id="bvReload" class="bv-btn" type="button" title="Recharger" aria-label="Recharger">
+                      <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                    </button>
+                  </div>
+
+                  <form id="bvForm" class="bv-address">
+                    <input id="bvUrl" type="text" inputmode="url" autocomplete="off" placeholder="Rechercher ou saisir une adresse…" />
+                    <button id="bvBookmarkBtn" class="bv-addr-btn" type="button" title="Épingler aux favoris" aria-label="Épingler aux favoris">☆</button>
+                  </form>
+
+                  <div class="bv-actions">
+                    <button id="bvMute" class="bv-btn hidden" type="button" title="Activer / couper le son" aria-label="Son">
+                      <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>
+                    </button>
+
+                    <div class="bv-dl-wrap">
+                      <button id="bvDownload" class="btn primary bv-dl" type="button" title="Enregistrer sur le serveur ou l'appareil">
+                        <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 3v10.6l3.3-3.3 1.4 1.4L12 17 7.3 11.7l1.4-1.4L12 13.6V3zM5 19h14v2H5v-2z"/></svg>
+                        <span class="bv-dl-txt">Capturer</span>
+                        <span id="bvStreamBadge" class="bv-stream-badge hidden">0</span>
+                      </button>
+                      <div id="bvDlMenu" class="bv-dl-menu hidden" role="menu">
+                        <div class="bv-dl-row">
+                          <label for="bvDlQuality">Qualité</label>
+                          <select id="bvDlQuality" class="bv-dl-select">
+                            <option value="best">Meilleure (MP4)</option>
+                            <option value="2160">4K (2160p)</option>
+                            <option value="1440">2K (1440p)</option>
+                            <option value="1080">1080p</option>
+                            <option value="720">720p</option>
+                            <option value="480">480p</option>
+                            <option value="audio">Audio (MP3)</option>
+                          </select>
+                        </div>
+                        <label class="bv-dl-opt">
+                          <input type="checkbox" id="bvDlSubs" />
+                          <span>Avec sous-titres</span>
+                        </label>
+                        <button id="bvDlServer" class="btn primary bv-dl-page" type="button">📺 Enregistrer sur le serveur (Tube)</button>
+                        <button id="bvDlPage" class="btn ghost bv-dl-page" type="button">⬇ Télécharger sur l'appareil</button>
+                        <div id="bvStreamList" class="bv-stream-list hidden"></div>
                       </div>
-                      <label class="bv-dl-opt">
-                        <input type="checkbox" id="bvDlSubs" />
-                        <span>Avec sous-titres</span>
-                      </label>
-                      <button id="bvDlPage" class="btn primary bv-dl-page" type="button">⬇ Télécharger cette page</button>
-                      <div id="bvStreamList" class="bv-stream-list hidden"></div>
+                    </div>
+
+                    <button id="bvFullscreen" class="bv-btn" type="button" title="Plein écran" aria-label="Plein écran">
+                      <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+                    </button>
+
+                    <div class="bv-menu-wrap">
+                      <button id="bvMenuBtn" class="bv-btn" type="button" title="Options du navigateur" aria-label="Options">
+                        <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
+                      </button>
+                      <div id="bvToolsMenu" class="bv-tools-menu hidden" role="menu">
+                        <div class="bv-menu-row">
+                          <span>Qualité image (SD)</span>
+                          <select id="bvQuality" class="bv-quality" title="Qualité du flux vidéo">
+                            <option value="auto">Auto (720p)</option>
+                            <option value="high">Net (960p)</option>
+                            <option value="low">Rapide (540p)</option>
+                          </select>
+                        </div>
+                        <button id="bvHd" class="bv-menu-item hidden" type="button">
+                          <span>🎬 Mode HD + Son (720p)</span>
+                          <span class="bv-pill-state">OFF</span>
+                        </button>
+                        <button id="bvAdblock" class="bv-menu-item active" type="button" aria-pressed="true">
+                          <span>🛡 Bloqueur de pubs / popups</span>
+                          <span class="bv-pill-state">ON</span>
+                        </button>
+                        <button id="bvMobile" class="bv-menu-item" type="button" aria-pressed="false">
+                          <span>📱 Vue Mobile (au lieu de PC)</span>
+                          <span class="bv-pill-state">OFF</span>
+                        </button>
+                        <button id="bvPrivate" class="bv-menu-item" type="button" aria-pressed="false">
+                          <span>🕵️ Mode privé (sans cookies)</span>
+                          <span class="bv-pill-state">OFF</span>
+                        </button>
+                        <label id="bvTorRow" class="bv-menu-item bv-tor-row hidden">
+                          <span>🧅 Passer par Tor</span>
+                          <input type="checkbox" id="bvTor" />
+                        </label>
+                        <button id="bvNewIp" class="bv-menu-item hidden" type="button">
+                          <span>🔄 Nouvelle IP de sortie Tor</span>
+                        </button>
+                        <div class="bv-menu-sep"></div>
+                        <div class="bv-menu-grid">
+                          <button id="bvPaste" class="bv-menu-mini" type="button">📋 Coller</button>
+                          <button id="bvKeyboard" class="bv-menu-mini" type="button">⌨ Clavier</button>
+                          <button id="bvClearCookies" class="bv-menu-mini bv-danger" type="button">🧹 Cookies</button>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
+
+                <div id="bvBookmarks" class="bv-bookmarks" aria-label="Favoris rapides"></div>
               </div>
+
               <div class="bv-stage">
                 <canvas id="bvCanvas" tabindex="0"></canvas>
                 <!-- Mode HD : flux vidéo+son (MediaSource). Masqué tant qu'on est en SD. -->
@@ -272,11 +325,11 @@
                   tabindex="-1"
                 />
                 <div id="bvStatus" class="bv-status">Tape une adresse ci-dessus pour démarrer.</div>
+                <div id="bvJobToast" class="bv-job-toast hidden" role="status"></div>
               </div>
             </div>
             <p class="bv-hint">
-              Navigue, connecte-toi / passe l'âge si besoin, puis <strong>⬇</strong> télécharge la page
-              ou un flux détecté (avec ta session et le profil actif). Touche l'écran pour le clavier.
+              Navigue, puis clique sur <strong>Capturer</strong> pour enregistrer directement sur le serveur (Tube) ou sur ton appareil.
             </p>
           </div>
 

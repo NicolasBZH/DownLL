@@ -58,6 +58,7 @@ function checkUiAndPlayerAssets() {
     'bvAdblock', 'bvMobile', 'bvPrivate', 'bvClearCookies', 'bvPaste',
     'bvMute', 'bvFullscreen', 'bvStreamBadge', 'bvDlMenu', 'bvDlQuality',
     'bvDlSubs', 'bvDlPage', 'bvStreamList',
+    'bvMenuBtn', 'bvToolsMenu', 'bvDlServer', 'bvJobToast', 'bvStateBadges',
   ];
   for (const id of requiredIndexIds) {
     assert.ok(new RegExp(`id=["']${id}["']`).test(indexHtml), `ID manquant #${id} dans public/index.html`);
@@ -111,13 +112,26 @@ function checkUiAndPlayerAssets() {
   );
 
   const swJs = fs.readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');
-  assert.ok(swJs.includes('downll-v26') && swJs.includes("'/profile-ui.js'"), 'sw.js doit mettre à jour le cache');
+  assert.ok(swJs.includes('downll-v27') && swJs.includes("'/profile-ui.js'"), 'sw.js doit mettre à jour le cache');
+
+  const sdJs = fs.readFileSync(path.join(ROOT, 'lib', 'browser.js'), 'utf8');
+  assert.ok(
+    sdJs.includes('bufferedAmount') && sdJs.includes('startAudioStream') && sdJs.includes('canAudio'),
+    'lib/browser.js doit inclure le backpressure et le flux audio temps réel'
+  );
 
   const hdJs = fs.readFileSync(path.join(ROOT, 'lib', 'hd-browser.js'), 'utf8');
   assert.ok(
     hdJs.includes("case 'touch':") && hdJs.includes('session.profileDir') &&
-    hdJs.includes('tab-new') && hdJs.includes('tab-switch') && hdJs.includes('tab-close'),
-    'hd-browser.js doit supporter tactile, onglets et nettoyage profileDir'
+    hdJs.includes('tab-new') && hdJs.includes('tab-switch') && hdJs.includes('tab-close') &&
+    hdJs.includes('PULSE_LATENCY_MSEC') && hdJs.includes('low_delay'),
+    'hd-browser.js doit supporter tactile, onglets, nettoyage profileDir et basse latence'
+  );
+
+  const entrypointSh = fs.readFileSync(path.join(ROOT, 'docker-entrypoint.sh'), 'utf8');
+  assert.ok(
+    entrypointSh.includes('PULSE_LATENCY_MSEC=20') && entrypointSh.includes('default-fragment-size-msec = 10'),
+    'docker-entrypoint.sh doit configurer PulseAudio basse latence'
   );
 
   const serverJs = fs.readFileSync(SERVER_JS, 'utf8');
