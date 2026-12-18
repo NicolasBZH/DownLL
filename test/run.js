@@ -155,7 +155,12 @@ function checkUiAndPlayerAssets() {
   assert.ok(indexHtml.includes('value="2160"') && indexHtml.includes('value="1440"') && indexHtml.includes('id="pasteBtn"') && indexHtml.includes('id="dlClear"') && indexHtml.includes('id="subsToggle"'), 'index.html manque un élément attendu');
 
   const extHtml = fs.readFileSync(path.join(ROOT, 'extension', 'popup.html'), 'utf8');
-  assert.ok(extHtml.includes('id="quality"') && extHtml.includes('id="tor"') && extHtml.includes('id="subs"'), 'extension/popup.html doit proposer qualité/Tor/sous-titres');
+  for (const needle of [
+    'id="quality"', 'id="tor"', 'id="subs"', 'id="profile"', 'id="profilePw"',
+    'id="tags"', 'id="progWrap"', 'id="doneActions"', 'id="openTube"', 'id="dlDevice"',
+  ]) {
+    assert.ok(extHtml.includes(needle), `extension/popup.html manque ${needle}`);
+  }
 
   const legacy = ['#0f1226', '#5b8cff', '#7c3ad6', '#1d2142', '#11142e'];
   for (const rel of ['public/index.html', 'public/style.css', 'public/login.html', 'public/manifest.json', 'extension/popup.html']) {
@@ -782,7 +787,7 @@ async function testDefaultPinAndProfiles() {
     const extDl = await req(PORT, '/api/download', {
       method: 'POST',
       headers: { 'x-downll-token': extToken },
-      body: { url: 'invalid' },
+      body: { url: 'invalid', profileId: aliceId, tags: ['ExtTest'] },
     });
     assert.strictEqual(extDl.status, 400, 'x-downll-token valide doit passer le mur auth (400 URL invalide)');
 

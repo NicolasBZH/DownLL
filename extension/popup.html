@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <style>
       body {
-        width: 300px;
+        width: 310px;
         margin: 0;
         padding: 14px;
         font: 14px "Roboto", "Arial", -apple-system, BlinkMacSystemFont, sans-serif;
@@ -69,12 +69,45 @@
         font-weight: 500;
         cursor: pointer;
       }
-      button:hover { background: #cc0000; }
+      button:hover:not(:disabled) { background: #cc0000; }
+      button:disabled { opacity: 0.6; cursor: wait; }
       button.sec { background: #272727; border: 1px solid #303030; }
-      button.sec:hover { background: #3f3f3f; }
+      button.sec:hover:not(:disabled) { background: #3f3f3f; }
+      .prog-wrap {
+        height: 6px;
+        background: #272727;
+        border-radius: 999px;
+        overflow: hidden;
+        margin-top: 10px;
+      }
+      .prog-fill {
+        height: 100%;
+        width: 0%;
+        background: #ff0000;
+        transition: width 0.25s ease;
+      }
+      .done-actions {
+        display: flex;
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .action-link {
+        flex: 1;
+        text-align: center;
+        text-decoration: none;
+        padding: 8px 10px;
+        border-radius: 999px;
+        font-size: 12.5px;
+        font-weight: 500;
+        background: #272727;
+        border: 1px solid #303030;
+        color: #f1f1f1;
+      }
+      .action-link:hover { background: #3a3a3a; }
+      .action-link.primary { background: #3ea6ff; border-color: #3ea6ff; color: #0f0f0f; }
       .muted { color: #aaaaaa; font-size: 12px; }
       #status { margin-top: 10px; font-size: 13px; min-height: 18px; }
-      .hidden { display: none; }
+      .hidden { display: none !important; }
       a { color: #3ea6ff; }
     </style>
   </head>
@@ -86,6 +119,8 @@
       </svg>
       <span>DownLL</span>
     </h1>
+    <select id="profile" class="hidden" aria-label="Profil cible"></select>
+    <input id="profilePw" class="hidden" type="password" placeholder="Mot de passe du profil" />
     <select id="quality" aria-label="Qualité">
       <option value="best">Meilleure</option>
       <option value="2160">4K (2160p)</option>
@@ -95,12 +130,20 @@
       <option value="480">480p</option>
       <option value="audio">Audio (MP3)</option>
     </select>
+    <input id="tags" type="text" placeholder="Tags (ex. Musique, Tuto)" autocomplete="off" />
     <div class="opts">
       <label><input type="checkbox" id="tor" /> Tor</label>
       <label><input type="checkbox" id="subs" /> Sous-titres</label>
     </div>
-    <button id="dl">Télécharger cette page</button>
+    <button id="dl">📺 Envoyer sur le serveur (Tube)</button>
+    <div id="progWrap" class="prog-wrap hidden">
+      <div id="progFill" class="prog-fill"></div>
+    </div>
     <div id="status"></div>
+    <div id="doneActions" class="done-actions hidden">
+      <a id="openTube" class="action-link primary" href="#" target="_blank" rel="noopener">▶ Ouvrir dans Tube</a>
+      <a id="dlDevice" class="action-link" href="#" target="_blank" rel="noopener" download>⬇ Appareil</a>
+    </div>
     <div class="muted" style="margin-top: 10px"><a href="#" id="toggleCfg">Réglages ▾</a></div>
     <div id="cfg" class="hidden" style="margin-top: 8px">
       <label class="muted">URL du serveur DownLL</label>

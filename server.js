@@ -310,7 +310,7 @@ function runYtdlp(args, { timeoutMs = 0 } = {}) {
 // ---------------------------------------------------------------------------
 // Création d'un job (utilisé par l'API ET par le navigateur intégré)
 // ---------------------------------------------------------------------------
-function createJob({ url, quality = 'best', proxy = false, cookiesFile = null, subtitles = false, ownerId = 'default', referer = null }) {
+function createJob({ url, quality = 'best', proxy = false, cookiesFile = null, subtitles = false, ownerId = 'default', referer = null, tags = [] }) {
   const id = crypto.randomBytes(9).toString('hex');
   /** @type {Job} */
   const job = {
@@ -337,6 +337,7 @@ function createJob({ url, quality = 'best', proxy = false, cookiesFile = null, s
     cookiesFile,
     referer: referer && isValidUrl(referer) ? referer : null,
     ownerId: profileStore.has(ownerId) ? ownerId : 'default',
+    tags: sanitizeTags(tags),
     createdAt: Date.now(),
     readyAt: null,
   };
@@ -782,7 +783,7 @@ async function addToLibrary(job) {
       duration: null,
       size: stat.size || 0,
       favorite: false,
-      tags: [],
+      tags: sanitizeTags(job.tags),
       subs: [],
       ownerId,
       sharedWith: [],
@@ -1331,7 +1332,16 @@ app.post('/api/download', (req, res) => {
   }
   const subtitles = !!(req.body && req.body.subtitles);
   const prof = profileStore.resolveFromRequest(req);
-  const job = createJob({ url, quality, proxy: useProxy, cookiesFile, subtitles, ownerId: prof.id || 'default' });
+  let ownerId = prof.id || 'default';
+  const reqPid = req.body && typeof req.body.profileId === 'string' ? req.body.profileId.trim() : '';
+  if (reqPid && profileStore.has(reqPid)) {
+    const target = profileStore.get(reqPid);
+    if (!target.passwordHash || prof.id === reqPid) {
+      ownerId = reqPid;
+    }
+  }
+  const tags = req.body && Array.isArray(req.body.tags) ? req.body.tags : [];
+  const job = createJob({ url, quality, proxy: useProxy, cookiesFile, subtitles, ownerId, tags });
   // Titre + miniature (si fournis par le client après /api/info) : servis tels quels
   // dans la bibliothèque « Tube ». isValidUrl bloque toute miniature non-HTTP(S).
   const t = req.body && req.body.title;
@@ -1437,6 +1447,7 @@ app.get('/api/jobs', (req, res) => {
       eta: j.eta,
       fileName: j.fileName,
       videoId: j.videoId,
+      ownerId: j.ownerId || 'default',
       error: j.error,
       proxy: j.proxy,
       createdAt: j.createdAt,
