@@ -240,6 +240,7 @@ function sourceArgs(job) {
   const a = [...impersonateArgs(), ...youtubeArgs()];
   if (job.cookiesFile) a.push('--cookies', job.cookiesFile);
   if (job.referer && isValidUrl(job.referer)) a.push('--referer', job.referer);
+  if (job.userAgent) a.push('--user-agent', job.userAgent);
   if (job.proxy) a.push(...proxyArgsFor(job.id));
   return a;
 }
@@ -310,8 +311,9 @@ function runYtdlp(args, { timeoutMs = 0 } = {}) {
 // ---------------------------------------------------------------------------
 // Création d'un job (utilisé par l'API ET par le navigateur intégré)
 // ---------------------------------------------------------------------------
-function createJob({ url, quality = 'best', proxy = false, cookiesFile = null, subtitles = false, ownerId = 'default', referer = null, tags = [] }) {
+function createJob({ url, quality = 'best', proxy = false, cookiesFile = null, subtitles = false, ownerId = 'default', referer = null, userAgent = null, tags = [] }) {
   const id = crypto.randomBytes(9).toString('hex');
+  const cleanUa = typeof userAgent === 'string' ? userAgent.replace(/[\r\n]/g, '').trim().slice(0, 300) || null : null;
   /** @type {Job} */
   const job = {
     id,
@@ -336,6 +338,7 @@ function createJob({ url, quality = 'best', proxy = false, cookiesFile = null, s
     subtitles: !!subtitles,
     cookiesFile,
     referer: referer && isValidUrl(referer) ? referer : null,
+    userAgent: cleanUa,
     ownerId: profileStore.has(ownerId) ? ownerId : 'default',
     tags: sanitizeTags(tags),
     createdAt: Date.now(),
@@ -1036,7 +1039,7 @@ app.use('/api/', (req, res, next) => {
   if (origin && EXT_ORIGIN_RE.test(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Credentials', 'true');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-downll-token');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-downll-token, X-File-Name, X-Profile-Id, X-Tags');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Vary', 'Origin');
     if (req.method === 'OPTIONS') return res.status(204).end();
@@ -1341,7 +1344,10 @@ app.post('/api/download', (req, res) => {
     }
   }
   const tags = req.body && Array.isArray(req.body.tags) ? req.body.tags : [];
-  const job = createJob({ url, quality, proxy: useProxy, cookiesFile, subtitles, ownerId, tags });
+  const rawRef = req.body && typeof req.body.referer === 'string' ? req.body.referer.trim() : '';
+  const referer = isValidUrl(rawRef) ? rawRef : null;
+  const userAgent = req.body && typeof req.body.userAgent === 'string' ? req.body.userAgent : null;
+  const job = createJob({ url, quality, proxy: useProxy, cookiesFile, subtitles, ownerId, referer, userAgent, tags });
   // Titre + miniature (si fournis par le client après /api/info) : servis tels quels
   // dans la bibliothèque « Tube ». isValidUrl bloque toute miniature non-HTTP(S).
   const t = req.body && req.body.title;
@@ -1943,6 +1949,19 @@ app.post('/api/tube/upload', async (req, res) => {
     req.resume();
     return;
   }
+  let uploadOwnerId = prof.id;
+  const reqPid = String(req.headers['x-profile-id'] || '').trim();
+  if (reqPid && profileStore.has(reqPid)) {
+    const target = profileStore.get(reqPid);
+    if (!target.passwordHash || prof.id === reqPid) uploadOwnerId = reqPid;
+  }
+  let uploadTags = [];
+  if (req.headers['x-tags']) {
+    let rawTags = String(req.headers['x-tags']);
+    try { rawTags = decodeURIComponent(rawTags); } catch {}
+    uploadTags = sanitizeTags(rawTags.split(','));
+  }
+
   let rawName = String(req.headers['x-file-name'] || 'video.mp4');
   try {
     rawName = decodeURIComponent(rawName);
@@ -2053,9 +2072,9 @@ app.post('/api/tube/upload', async (req, res) => {
       duration: null,
       size: finalSize,
       favorite: false,
-      tags: [],
+      tags: uploadTags,
       subs: [],
-      ownerId: prof.id,
+      ownerId: uploadOwnerId,
       sharedWith: [],
       addedAt: Date.now(),
     };
@@ -2070,7 +2089,7 @@ app.post('/api/tube/upload', async (req, res) => {
     library.set(video.id, video);
     await saveVideoMeta(video);
     await enforceMediaQuota(video.id);
-    res.status(201).json({ ok: true, video: libraryEntry(video, prof.id) });
+    res.status(201).json({ ok: true, video: libraryEntry(video, uploadOwnerId) });
   });
 
   req.pipe(ws);
@@ -2262,6 +2281,7 @@ app.get('/api/extension.zip', (req, res) => {
     const config = `self.DOWNLL_DEFAULTS = ${JSON.stringify({ url: `${proto}://${host}`, token: DOWNLL_TOKEN })};\n`;
     const files = [
       { name: 'manifest.json', data: fs.readFileSync(path.join(extDir, 'manifest.json')) },
+      { name: 'background.js', data: fs.readFileSync(path.join(extDir, 'background.js')) },
       { name: 'popup.html', data: fs.readFileSync(path.join(extDir, 'popup.html')) },
       { name: 'popup.js', data: fs.readFileSync(path.join(extDir, 'popup.js')) },
       { name: 'icon128.png', data: fs.readFileSync(path.join(extDir, 'icon128.png')) },

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <style>
       body {
-        width: 310px;
+        width: 330px;
         margin: 0;
         padding: 14px;
         font: 14px "Roboto", "Arial", -apple-system, BlinkMacSystemFont, sans-serif;
@@ -13,10 +13,36 @@
       }
       h1 {
         font-size: 16px;
-        margin: 0 0 12px;
+        margin: 0 0 10px;
         display: flex;
         align-items: center;
         gap: 8px;
+      }
+      .src-row {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        margin-bottom: 6px;
+      }
+      .src-row select { margin: 0; flex: 1; min-width: 0; }
+      .icon-btn {
+        width: 34px;
+        height: 34px;
+        padding: 0;
+        flex: none;
+        border-radius: 50%;
+        border: 1px solid #303030;
+        background: #212121;
+        color: #f1f1f1;
+        font-size: 15px;
+        cursor: pointer;
+      }
+      .icon-btn:hover { background: #333; }
+      .hint {
+        font-size: 11.5px;
+        color: #3ea6ff;
+        margin: 0 0 8px;
+        line-height: 1.35;
       }
       input {
         width: 100%;
@@ -71,7 +97,13 @@
       }
       button:hover:not(:disabled) { background: #cc0000; }
       button:disabled { opacity: 0.6; cursor: wait; }
-      button.sec { background: #272727; border: 1px solid #303030; }
+      button.sec {
+        background: #272727;
+        border: 1px solid #303030;
+        margin-top: 6px;
+        padding: 8px 12px;
+        font-size: 13px;
+      }
       button.sec:hover:not(:disabled) { background: #3f3f3f; }
       .prog-wrap {
         height: 6px;
@@ -106,7 +138,7 @@
       .action-link:hover { background: #3a3a3a; }
       .action-link.primary { background: #3ea6ff; border-color: #3ea6ff; color: #0f0f0f; }
       .muted { color: #aaaaaa; font-size: 12px; }
-      #status { margin-top: 10px; font-size: 13px; min-height: 18px; }
+      #status { margin-top: 10px; font-size: 13px; min-height: 18px; word-break: break-word; }
       .hidden { display: none !important; }
       a { color: #3ea6ff; }
     </style>
@@ -119,6 +151,11 @@
       </svg>
       <span>DownLL</span>
     </h1>
+    <div class="src-row">
+      <select id="source" aria-label="Source vidéo à envoyer"></select>
+      <button id="rescan" class="icon-btn" type="button" title="Rescanner la page">⟳</button>
+    </div>
+    <div id="sourceHint" class="hint hidden"></div>
     <select id="profile" class="hidden" aria-label="Profil cible"></select>
     <input id="profilePw" class="hidden" type="password" placeholder="Mot de passe du profil" />
     <select id="quality" aria-label="Qualité">
@@ -136,6 +173,8 @@
       <label><input type="checkbox" id="subs" /> Sous-titres</label>
     </div>
     <button id="dl">📺 Envoyer sur le serveur (Tube)</button>
+    <button id="dlRelay" class="sec hidden" type="button">💻 Relayer via mon PC → Serveur</button>
+    <button id="dlLocal" class="sec hidden" type="button">⬇ Télécharger sur mon PC</button>
     <div id="progWrap" class="prog-wrap hidden">
       <div id="progFill" class="prog-fill"></div>
     </div>

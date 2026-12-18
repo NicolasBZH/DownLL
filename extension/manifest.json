@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
   "name": "DownLL - Telecharger",
-  "version": "1.0.0",
-  "description": "Envoie l'URL et les cookies de session (login/age) de ton navigateur a ton serveur DownLL pour telecharger.",
-  "permissions": ["cookies", "storage", "activeTab"],
-  "host_permissions": ["*://*.youtube.com/*", "*://*.google.com/*"],
-  "optional_host_permissions": ["*://*/*"],
+  "version": "1.1.0",
+  "description": "Detecte les flux video (.m3u8, .mpd, .mp4, embed) et envoie l'URL + cookies de session a ton serveur DownLL ou les relaie depuis ton PC.",
+  "permissions": ["cookies", "storage", "activeTab", "webRequest", "scripting", "downloads"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
   "action": {
     "default_popup": "popup.html",
     "default_title": "Telecharger avec DownLL",

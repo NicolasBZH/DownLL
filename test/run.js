@@ -158,9 +158,12 @@ function checkUiAndPlayerAssets() {
   for (const needle of [
     'id="quality"', 'id="tor"', 'id="subs"', 'id="profile"', 'id="profilePw"',
     'id="tags"', 'id="progWrap"', 'id="doneActions"', 'id="openTube"', 'id="dlDevice"',
+    'id="source"', 'id="rescan"', 'id="dlRelay"', 'id="dlLocal"',
   ]) {
     assert.ok(extHtml.includes(needle), `extension/popup.html manque ${needle}`);
   }
+  const serverSrc = fs.readFileSync(SERVER_JS, 'utf8');
+  assert.ok(serverSrc.includes("'background.js'") && serverSrc.includes("'--user-agent'"), 'server.js doit inclure background.js et --user-agent');
 
   const legacy = ['#0f1226', '#5b8cff', '#7c3ad6', '#1d2142', '#11142e'];
   for (const rel of ['public/index.html', 'public/style.css', 'public/login.html', 'public/manifest.json', 'extension/popup.html']) {
@@ -766,6 +769,7 @@ async function testDefaultPinAndProfiles() {
     const zipRes = await req(PORT, '/api/extension.zip', { headers: { Cookie: authCookie } });
     assert.strictEqual(zipRes.status, 200);
     const zipText = zipRes.body.toString('latin1');
+    assert.ok(zipText.includes('background.js'), 'extension.zip doit inclure background.js');
     const tokMatch = /"token":"([0-9a-f]{32})"/.exec(zipText);
     assert.ok(tokMatch && tokMatch[1], 'extension.zip doit contenir un token dérivé dans config.js');
     const extToken = tokMatch[1];
@@ -787,9 +791,29 @@ async function testDefaultPinAndProfiles() {
     const extDl = await req(PORT, '/api/download', {
       method: 'POST',
       headers: { 'x-downll-token': extToken },
-      body: { url: 'invalid', profileId: aliceId, tags: ['ExtTest'] },
+      body: {
+        url: 'invalid',
+        profileId: aliceId,
+        tags: ['ExtTest'],
+        referer: 'https://example.com/post',
+        userAgent: 'Mozilla/5.0 Chrome/125.0',
+      },
     });
     assert.strictEqual(extDl.status, 400, 'x-downll-token valide doit passer le mur auth (400 URL invalide)');
+
+    const extRelay = await req(PORT, '/api/tube/upload', {
+      method: 'POST',
+      headers: {
+        'x-downll-token': extToken,
+        'X-File-Name': encodeURIComponent('Relay_PC.mp4'),
+        'X-Profile-Id': aliceId,
+        'X-Tags': encodeURIComponent('Relais,PC'),
+      },
+      body: Buffer.alloc(1024, 0x66),
+    });
+    assert.strictEqual(extRelay.status, 201);
+    assert.strictEqual(extRelay.json.video.ownerId, aliceId);
+    assert.deepStrictEqual(extRelay.json.video.tags, ['Relais', 'PC']);
 
     // Persistance des profils au redémarrage + suppression sécurisée
     await stopServer(child);
