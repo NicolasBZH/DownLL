@@ -65,8 +65,8 @@ const HD_ENABLED = BROWSER_ENABLED && hdBrowser.available && process.env.BROWSER
 // Jeton pour l'extension navigateur (en-tête x-downll-token). Nécessaire seulement
 // si l'auth est activée ; sans auth, /api/download est ouvert et l'extension marche
 // sans jeton. On propose donc l'extension dès que : auth désactivée OU jeton défini.
-const DOWNLL_TOKEN = process.env.DOWNLL_TOKEN || '';
-const EXT_ENABLED = !auth.enabled() || !!DOWNLL_TOKEN;
+const DOWNLL_TOKEN = auth.apiToken();
+const EXT_ENABLED = true;
 // Bibliothèque « façon YouTube » : les vidéos terminées sont conservées sur disque
 // (dossier MEDIA_DIR) et servies en streaming avec support du Range (recherche
 // dans la vidéo). Désactivable avec TUBE=0.
@@ -1027,6 +1027,20 @@ const loginLimiter = rateLimit({
   max: 25,
   standardHeaders: true,
   legacyHeaders: false,
+});
+// CORS strictement limité aux extensions navigateur (Chrome/Firefox).
+const EXT_ORIGIN_RE = /^(chrome|moz)-extension:\/\/[a-z0-9_-]+$/i;
+app.use('/api/', (req, res, next) => {
+  const origin = req.headers && req.headers.origin;
+  if (origin && EXT_ORIGIN_RE.test(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-downll-token');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Vary', 'Origin');
+    if (req.method === 'OPTIONS') return res.status(204).end();
+  }
+  next();
 });
 app.use('/api/', apiWriteLimiter, apiReadLimiter);
 

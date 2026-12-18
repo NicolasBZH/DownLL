@@ -756,6 +756,36 @@ async function testDefaultPinAndProfiles() {
     const sbRes = await req(PORT, `/api/tube/storyboard/${vidA}`, { headers: { Cookie: authCookie } });
     assert.ok(sbRes.status === 204 || sbRes.status === 200);
 
+    // Extension Chrome : /api/health -> ext:true, ZIP pré-configuré, CORS & x-downll-token
+    assert.strictEqual((await req(PORT, '/api/health')).json.ext, true);
+    const zipRes = await req(PORT, '/api/extension.zip', { headers: { Cookie: authCookie } });
+    assert.strictEqual(zipRes.status, 200);
+    const zipText = zipRes.body.toString('latin1');
+    const tokMatch = /"token":"([0-9a-f]{32})"/.exec(zipText);
+    assert.ok(tokMatch && tokMatch[1], 'extension.zip doit contenir un token dérivé dans config.js');
+    const extToken = tokMatch[1];
+
+    const corsExt = await req(PORT, '/api/download', {
+      method: 'OPTIONS',
+      headers: { Origin: 'chrome-extension://abcdefghijklmnop' },
+    });
+    assert.strictEqual(corsExt.status, 204);
+    assert.strictEqual(corsExt.headers['access-control-allow-origin'], 'chrome-extension://abcdefghijklmnop');
+    assert.strictEqual(corsExt.headers['access-control-allow-credentials'], 'true');
+
+    const corsEvil = await req(PORT, '/api/download', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://evil.example' },
+    });
+    assert.strictEqual(corsEvil.headers['access-control-allow-origin'], undefined);
+
+    const extDl = await req(PORT, '/api/download', {
+      method: 'POST',
+      headers: { 'x-downll-token': extToken },
+      body: { url: 'invalid' },
+    });
+    assert.strictEqual(extDl.status, 400, 'x-downll-token valide doit passer le mur auth (400 URL invalide)');
+
     // Persistance des profils au redémarrage + suppression sécurisée
     await stopServer(child);
     child = startServer(PORT, {

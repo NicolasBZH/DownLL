@@ -76,36 +76,68 @@ $('dl').addEventListener('click', async () => {
     return;
   }
   setStatus('Lecture des cookies…');
+  const origins = ['*://*.youtube.com/*', '*://*.google.com/*'];
   try {
-    const origin = new URL(tab.url).origin + '/*';
-    await chrome.permissions.request({
-      origins: [origin, '*://*.youtube.com/*', '*://*.google.com/*'],
-    });
+    origins.push(new URL(tab.url).origin + '/*');
+  } catch {
+    /* ignore */
+  }
+  try {
+    origins.push(new URL(cfg.url).origin + '/*');
+  } catch {
+    /* ignore */
+  }
+  try {
+    await chrome.permissions.request({ origins: [...new Set(origins)] });
   } catch {
     /* permission déjà accordée / refusée : on tente quand même */
   }
   const cookies = await collectCookies(tab.url);
   setStatus('Envoi à DownLL…');
-  try {
+  const baseUrl = cfg.url.replace(/\/+$/, '');
+  const payload = JSON.stringify({
+    url: tab.url,
+    title: tab.title || '',
+    quality: $('quality') ? $('quality').value : 'best',
+    proxy: $('tor') ? !!$('tor').checked : false,
+    subtitles: $('subs') ? !!$('subs').checked : false,
+    cookies: toNetscape(cookies),
+  });
+  const sendDownload = () => {
     const headers = { 'Content-Type': 'application/json' };
-    if (cfg.token) headers['x-downll-token'] = cfg.token; // requis seulement si l'auth est activée
-    const quality = $('quality') ? $('quality').value : 'best';
-    const proxy = $('tor') ? !!$('tor').checked : false;
-    const subtitles = $('subs') ? !!$('subs').checked : false;
-    const res = await fetch(cfg.url.replace(/\/+$/, '') + '/api/download', {
+    if (cfg.token) headers['x-downll-token'] = cfg.token;
+    return fetch(baseUrl + '/api/download', {
       method: 'POST',
+      credentials: 'include',
       headers,
-      body: JSON.stringify({
-        url: tab.url,
-        quality,
-        proxy,
-        subtitles,
-        cookies: toNetscape(cookies),
-      }),
+      body: payload,
     });
+  };
+  try {
+    let res = await sendDownload();
+    if (res.status === 401 && cfg.token) {
+      const loginRes = await fetch(baseUrl + '/api/login', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: cfg.token, password: cfg.token }),
+      });
+      if (loginRes.ok) {
+        res = await sendDownload();
+      }
+    }
     const d = await res.json().catch(() => ({}));
-    if (res.ok && d.jobId) setStatus('✅ Téléchargement lancé sur DownLL !', 'ok');
-    else setStatus('Erreur : ' + (d.error || res.status), 'err');
+    if (res.ok && d.jobId) {
+      setStatus('✅ Téléchargement lancé sur DownLL !', 'ok');
+    } else if (res.status === 401) {
+      $('cfg').classList.remove('hidden');
+      setStatus(
+        'Authentification refusée : entre ton code PIN (4566 par défaut) dans Réglages ou retélécharge l’extension.',
+        'err'
+      );
+    } else {
+      setStatus('Erreur : ' + (d.error || res.status), 'err');
+    }
   } catch (e) {
     setStatus('Erreur réseau : ' + e.message, 'err');
   }
