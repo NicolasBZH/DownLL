@@ -84,7 +84,7 @@ function checkUiAndPlayerAssets() {
     'id="ytCollectionsStrip"', 'id="ytLbSlideshow"', 'id="ytVaultBtn"',
     'id="ytVaultModal"', 'id="ytPlEncrypt"', 'id="ytPlDecrypt"',
     'id="ytBulkEncrypt"', 'id="ytBulkDecrypt"', 'id="ytArcExportPw"',
-    'data-filter="encrypted"', 'id="ytSelectAllChk"',
+    'data-filter="encrypted"', 'id="ytSelectAllChk"', 'id="ytHomeViewBtn"',
   ]) {
     assert.ok(tubeHtml.includes(needle), `tube.html manque ${needle}`);
   }
@@ -110,6 +110,7 @@ function checkUiAndPlayerAssets() {
     '.vp-fs-top', '.vp-sleep-select', '.vp-unlock-btn', '.vp-cc-btn',
     '.vp-tooltip-thumb', '.yt-bottom-nav', '.yt-tor-btn', '.yt-toast',
     '.yt-profile-btn', '.yt-modal', '.yt-select-bar', '.yt-card-checkbox',
+    '.yt-home-section', '.yt-shelf-row',
   ]) {
     assert.ok(tubeCss.includes(sel), `tube.css manque ${sel}`);
   }
@@ -125,7 +126,7 @@ function checkUiAndPlayerAssets() {
   );
 
   const swJs = fs.readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');
-  assert.ok(swJs.includes('downll-v31') && swJs.includes("'/profile-ui.js'"), 'sw.js doit mettre à jour le cache');
+  assert.ok(swJs.includes('downll-v32') && swJs.includes("'/profile-ui.js'"), 'sw.js doit mettre à jour le cache');
 
   const sdJs = fs.readFileSync(path.join(ROOT, 'lib', 'browser.js'), 'utf8');
   assert.ok(

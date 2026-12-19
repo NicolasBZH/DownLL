@@ -23,6 +23,7 @@
   const sortEl = document.getElementById('ytSort');
   const groupEl = document.getElementById('ytGroupBy');
   const autoOrgBtn = document.getElementById('ytAutoOrgBtn');
+  const homeViewBtn = document.getElementById('ytHomeViewBtn');
   const vaultBtn = document.getElementById('ytVaultBtn');
   const usageEl = document.getElementById('ytUsage');
   const importBtn = document.getElementById('ytImportBtn');
@@ -149,6 +150,8 @@
   let activeTag = '';
   let sortMode = 'newest';
   let groupMode = 'none';
+  let homeSectionsMode = true;
+  let suggestionSeed = 1;
   let selectMode = false;
   let lastCheckedIdx = -1;
   const selectedIds = new Set();
@@ -184,6 +187,8 @@
       groupMode = savedGroup;
       groupEl.value = savedGroup;
     }
+    const savedHome = localStorage.getItem('downll_home_sections');
+    if (savedHome === '0') homeSectionsMode = false;
   } catch {}
 
   function toast(msg, isErr) {
@@ -259,6 +264,291 @@
     } catch {
       return false;
     }
+  }
+
+  function getWatchedProgress(v) {
+    if (mediaTypeOf(v) !== 'video') return { pos: 0, pct: 0 };
+    try {
+      const pos = parseFloat(localStorage.getItem('downll_pos_' + v.id));
+      if (!Number.isFinite(pos) || pos <= 5) return { pos: 0, pct: 0 };
+      const pct = v.duration > 0 ? Math.min(100, Math.round((pos / v.duration) * 100)) : 0;
+      return { pos, pct };
+    } catch {
+      return { pos: 0, pct: 0 };
+    }
+  }
+
+  function hashScore(str, seed) {
+    let h = seed * 2654435761;
+    for (let i = 0; i < str.length; i++) {
+      h = Math.imul(h ^ str.charCodeAt(i), 1597334677);
+    }
+    return ((h >>> 0) % 1000) / 1000;
+  }
+
+  function buildSuggestions(items, max = 8) {
+    const candidates = items.filter((v) => !v.vaultLocked);
+    if (!candidates.length) return [];
+    const favCats = new Set();
+    const favTags = new Set();
+    for (const v of candidates) {
+      if (!v.favorite) continue;
+      if (v.category) favCats.add(v.category.toLowerCase());
+      for (const t of v.tags || []) favTags.add(String(t).toLowerCase());
+    }
+    const weekAgo = Date.now() - 7 * 86400000;
+    return candidates
+      .map((v) => {
+        let score = 0;
+        if (mediaTypeOf(v) === 'video' && !isWatched(v)) score += 2.2;
+        if (v.category && favCats.has(v.category.toLowerCase())) score += 2.5;
+        if ((v.tags || []).some((t) => favTags.has(String(t).toLowerCase()))) score += 1.8;
+        if (v.addedAt && v.addedAt < weekAgo) score += 1.0;
+        score += hashScore(v.id || v.title || '', suggestionSeed) * 3.0;
+        return { v, score };
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, max)
+      .map((x) => x.v);
+  }
+
+  function syncCardCheckboxes(id, checked) {
+    document.querySelectorAll(`.yt-card[data-id="${CSS.escape(id)}"]`).forEach((card) => {
+      card.classList.toggle('selected', checked);
+    });
+    document.querySelectorAll(`.yt-card-checkbox[data-id="${CSS.escape(id)}"]`).forEach((box) => {
+      box.checked = checked;
+    });
+  }
+
+  function activateFilterChip(filterName) {
+    filter = filterName || 'all';
+    activeTag = '';
+    activePlaylistId = '';
+    activePlaylist = null;
+    activePlaylistItems = [];
+    syncPlaylistUrl('');
+    chips.forEach((x) => x.classList.toggle('active', (x.dataset.filter || 'all') === filter));
+    renderTagChips();
+    renderSidebarPlaylists();
+    render();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function buildShelfSection({ title, icon, items, totalCount, compact = false, moreLabel = 'Tout voir', onMore = null, extraAction = null }) {
+    const sec = document.createElement('section');
+    sec.className = 'yt-home-section';
+
+    const head = document.createElement('div');
+    head.className = 'yt-home-head';
+
+    const tw = document.createElement('div');
+    tw.className = 'yt-home-title-wrap';
+    const h = document.createElement('h2');
+    h.className = 'yt-home-title';
+    h.textContent = `${icon ? icon + ' ' : ''}${title}`;
+    const cnt = document.createElement('span');
+    cnt.className = 'yt-group-count';
+    cnt.textContent = String(totalCount != null ? totalCount : items.length);
+    tw.append(h, cnt);
+
+    const actions = document.createElement('div');
+    actions.className = 'yt-home-actions';
+    if (extraAction && extraAction.label && typeof extraAction.onClick === 'function') {
+      const ex = document.createElement('button');
+      ex.type = 'button';
+      ex.className = 'yt-home-more';
+      ex.textContent = extraAction.label;
+      ex.addEventListener('click', extraAction.onClick);
+      actions.appendChild(ex);
+    }
+    if (typeof onMore === 'function') {
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'yt-home-more';
+      more.textContent = moreLabel;
+      more.addEventListener('click', onMore);
+      actions.appendChild(more);
+    }
+    head.append(tw, actions);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'yt-shelf-wrap';
+    const row = document.createElement('div');
+    row.className = 'yt-shelf-row' + (compact ? ' is-compact' : '');
+    for (const v of items) row.appendChild(makeCard(v, -1));
+
+    const prevBtn = document.createElement('button');
+    prevBtn.type = 'button';
+    prevBtn.className = 'yt-shelf-nav prev';
+    prevBtn.setAttribute('aria-label', 'Précédent');
+    prevBtn.textContent = '‹';
+    prevBtn.addEventListener('click', () => row.scrollBy({ left: -600, behavior: 'smooth' }));
+
+    const nextBtn = document.createElement('button');
+    nextBtn.type = 'button';
+    nextBtn.className = 'yt-shelf-nav next';
+    nextBtn.setAttribute('aria-label', 'Suivant');
+    nextBtn.textContent = '›';
+    nextBtn.addEventListener('click', () => row.scrollBy({ left: 600, behavior: 'smooth' }));
+
+    wrap.append(prevBtn, row, nextBtn);
+    sec.append(head, wrap);
+    return sec;
+  }
+
+  function renderHomeSections(list) {
+    const inProgress = list
+      .filter((v) => {
+        const p = getWatchedProgress(v);
+        return p.pos > 5 && (!v.duration || p.pct < 95);
+      })
+      .slice(0, 8);
+    if (inProgress.length) {
+      grid.appendChild(
+        buildShelfSection({
+          icon: '▶',
+          title: 'Reprendre la lecture',
+          items: inProgress,
+          totalCount: inProgress.length,
+        })
+      );
+    }
+
+    const recent = list.slice(0, 8);
+    if (recent.length) {
+      grid.appendChild(
+        buildShelfSection({
+          icon: '🕒',
+          title: 'Derniers ajouts',
+          items: recent,
+          totalCount: list.length,
+          moreLabel: 'Grille complète',
+          onMore: () => {
+            homeSectionsMode = false;
+            try { localStorage.setItem('downll_home_sections', '0'); } catch {}
+            render();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          },
+        })
+      );
+    }
+
+    const favsAll = list.filter((v) => v.favorite);
+    if (favsAll.length) {
+      grid.appendChild(
+        buildShelfSection({
+          icon: '★',
+          title: 'Favoris',
+          items: favsAll.slice(0, 8),
+          totalCount: favsAll.length,
+          onMore: favsAll.length > 8 ? () => activateFilterChip('favorites') : null,
+        })
+      );
+    }
+
+    const suggestions = buildSuggestions(list, 8);
+    if (suggestions.length >= 2) {
+      grid.appendChild(
+        buildShelfSection({
+          icon: '✨',
+          title: 'Suggestions pour toi',
+          items: suggestions,
+          totalCount: suggestions.length,
+          extraAction: {
+            label: '↻ Actualiser',
+            onClick: () => {
+              suggestionSeed += 1;
+              render();
+            },
+          },
+        })
+      );
+    }
+
+    const shortsAll = list.filter(
+      (v) => mediaTypeOf(v) === 'video' && (v.category === 'Shorts' || (v.duration > 0 && v.duration <= 65))
+    );
+    if (shortsAll.length) {
+      grid.appendChild(
+        buildShelfSection({
+          icon: '⚡',
+          title: 'Shorts',
+          items: shortsAll.slice(0, 10),
+          totalCount: shortsAll.length,
+          compact: true,
+        })
+      );
+    }
+
+    const audioAll = list.filter((v) => mediaTypeOf(v) === 'audio');
+    if (audioAll.length) {
+      grid.appendChild(
+        buildShelfSection({
+          icon: '🎵',
+          title: 'Musiques & Podcasts',
+          items: audioAll.slice(0, 8),
+          totalCount: audioAll.length,
+          extraAction: {
+            label: '▶ Tout écouter',
+            onClick: () => playAudioTrack(audioAll[0], audioAll),
+          },
+          onMore: () => activateFilterChip('audio'),
+        })
+      );
+    }
+
+    const photoAll = list.filter((v) => mediaTypeOf(v) === 'photo');
+    if (photoAll.length) {
+      grid.appendChild(
+        buildShelfSection({
+          icon: '🖼',
+          title: 'Photos récentes',
+          items: photoAll.slice(0, 10),
+          totalCount: photoAll.length,
+          compact: true,
+          extraAction: {
+            label: '▶ Diaporama',
+            onClick: () => openLightbox(photoAll[0], photoAll, true),
+          },
+          onMore: () => activateFilterChip('photo'),
+        })
+      );
+    }
+
+    const sharedAll = list.filter((v) => v.isOwner === false);
+    if (sharedAll.length) {
+      grid.appendChild(
+        buildShelfSection({
+          icon: '👥',
+          title: 'Partagés avec moi',
+          items: sharedAll.slice(0, 8),
+          totalCount: sharedAll.length,
+          onMore: () => activateFilterChip('shared'),
+        })
+      );
+    }
+
+    // Grille complète en bas pour ne rien masquer
+    const allSec = document.createElement('section');
+    allSec.className = 'yt-home-section';
+    const allHead = document.createElement('div');
+    allHead.className = 'yt-home-head';
+    const allTw = document.createElement('div');
+    allTw.className = 'yt-home-title-wrap';
+    const allTitle = document.createElement('h2');
+    allTitle.className = 'yt-home-title';
+    allTitle.textContent = '📚 Toute la bibliothèque';
+    const allCnt = document.createElement('span');
+    allCnt.className = 'yt-group-count';
+    allCnt.textContent = String(list.length);
+    allTw.append(allTitle, allCnt);
+    allHead.appendChild(allTw);
+    const allGrid = document.createElement('div');
+    allGrid.className = 'yt-group-grid';
+    for (const v of list) allGrid.appendChild(makeCard(v, -1));
+    allSec.append(allHead, allGrid);
+    grid.appendChild(allSec);
   }
 
   function updateSelectBar() {
@@ -1450,6 +1740,7 @@
     const isOwner = v.isOwner !== false;
     const a = document.createElement('a');
     a.className = 'yt-card' + (selectedIds.has(v.id) ? ' selected' : '');
+    a.dataset.id = v.id;
     const baseHref = v.url || ('/watch/' + v.id);
     const params = new URLSearchParams();
     if (activePlaylistId) params.set('playlist', activePlaylistId);
@@ -1520,6 +1811,7 @@
     const chkInput = document.createElement('input');
     chkInput.type = 'checkbox';
     chkInput.className = 'yt-card-checkbox';
+    chkInput.dataset.id = v.id;
     chkInput.setAttribute('aria-label', 'Sélectionner ' + (v.title || 'ce média'));
     chkInput.checked = selectedIds.has(v.id);
     chkInput.addEventListener('click', (e) => {
@@ -1531,16 +1823,16 @@
         for (let k = start; k <= end; k++) {
           if (chkInput.checked) selectedIds.add(currentList[k].id);
           else selectedIds.delete(currentList[k].id);
+          syncCardCheckboxes(currentList[k].id, chkInput.checked);
         }
         lastCheckedIdx = myIdx;
-        render();
         updateSelectBar();
         return;
       }
       if (chkInput.checked) selectedIds.add(v.id);
       else selectedIds.delete(v.id);
       lastCheckedIdx = myIdx;
-      a.classList.toggle('selected', chkInput.checked);
+      syncCardCheckboxes(v.id, chkInput.checked);
       updateSelectBar();
     });
     wrap.appendChild(chkInput);
@@ -1909,8 +2201,17 @@
     if (!activePlaylist) list = sortItems(list);
     currentList = list;
 
+    const canShowHome = !activePlaylist && !q && !activeTag && filter === 'all' && groupMode === 'none' && sortMode === 'newest';
+    const useHomeSections = canShowHome && homeSectionsMode && list.length > 3;
+    if (homeViewBtn) {
+      homeViewBtn.classList.toggle('hidden', !canShowHome);
+      homeViewBtn.classList.toggle('active', homeSectionsMode);
+      homeViewBtn.textContent = homeSectionsMode ? '⊞ Sections' : '⊞ Grille';
+    }
+
     grid.innerHTML = '';
     grid.classList.toggle('is-grouped', !activePlaylist && groupMode !== 'none');
+    grid.classList.toggle('is-home-sections', useHomeSections);
 
     if (!list.length) {
       updateSelectBar();
@@ -1935,6 +2236,12 @@
       return;
     }
     empty.classList.add('hidden');
+
+    if (useHomeSections) {
+      renderHomeSections(list);
+      updateSelectBar();
+      return;
+    }
 
     if (!activePlaylist && groupMode !== 'none') {
       const groups = new Map();
@@ -2207,6 +2514,13 @@
     });
   }
 
+  if (homeViewBtn) {
+    homeViewBtn.addEventListener('click', () => {
+      homeSectionsMode = !homeSectionsMode;
+      try { localStorage.setItem('downll_home_sections', homeSectionsMode ? '1' : '0'); } catch {}
+      render();
+    });
+  }
   if (vaultBtn) vaultBtn.addEventListener('click', openVaultModal);
   if (vaultClose) vaultClose.addEventListener('click', closeVaultModal);
   if (vaultModal) vaultModal.addEventListener('click', (e) => { if (e.target === vaultModal) closeVaultModal(); });
