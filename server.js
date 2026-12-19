@@ -47,7 +47,7 @@ const { zip } = require('./lib/zip');
 const BUILD = 'tube-1';
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const YTDLP = process.env.YTDLP_PATH || 'yt-dlp';
-const TMP_DIR = process.env.TMP_DIR || path.join(os.tmpdir(), 'downll');
+const TMP_DIR = path.resolve(process.env.TMP_DIR || path.join(os.tmpdir(), 'downll'));
 const FILE_TTL_MS = parseInt(process.env.FILE_TTL_MS || '3600000', 10); // 1 h
 const INFO_TIMEOUT_MS = parseInt(process.env.INFO_TIMEOUT_MS || '45000', 10);
 // Sonde de diagnostic (-J multi-clients) : plus longue, elle essaie plusieurs clients.
@@ -84,7 +84,7 @@ const EXT_ENABLED = true;
 // (dossier MEDIA_DIR) et servies en streaming avec support du Range (recherche
 // dans la vidéo). Désactivable avec TUBE=0.
 const TUBE_ENABLED = process.env.TUBE !== '0';
-const MEDIA_DIR = process.env.MEDIA_DIR || path.join(TMP_DIR, 'media');
+const MEDIA_DIR = path.resolve(process.env.MEDIA_DIR || path.join(TMP_DIR, 'media'));
 const LIB_TTL_MS = parseInt(process.env.LIB_TTL_MS || '0', 10); // 0 = conservé indef.
 const MAX_MEDIA_GB = Math.max(0, parseFloat(process.env.MAX_MEDIA_GB || '0') || 0);
 const MAX_MEDIA_BYTES = MAX_MEDIA_GB > 0 ? Math.round(MAX_MEDIA_GB * 1024 * 1024 * 1024) : 0;
@@ -1199,7 +1199,17 @@ const apiWriteLimiter = rateLimit({
   max: 60,
   standardHeaders: true,
   legacyHeaders: false,
-  skip: (req) => req.method === 'GET' || req.method === 'HEAD',
+  skip: (req) =>
+    req.method === 'GET' ||
+    req.method === 'HEAD' ||
+    req.path === '/tube/upload' ||
+    String(req.originalUrl || '').startsWith('/api/tube/upload'),
+});
+const uploadLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 3000,
+  standardHeaders: true,
+  legacyHeaders: false,
 });
 const apiReadLimiter = rateLimit({
   windowMs: 60_000,
@@ -2419,7 +2429,7 @@ app.post('/api/tube/bulk', async (req, res) => {
       });
     }
   }
-  const uniqueIds = [...new Set(ids.map((x) => String(x || '')).filter(Boolean))].slice(0, 200);
+  const uniqueIds = [...new Set(ids.map((x) => String(x || '')).filter(Boolean))].slice(0, 2000);
   if (action === 'playlist') {
     if (!playlistId) return res.status(400).json({ error: 'Playlist manquante.' });
     const viewable = uniqueIds.filter((vid) => {
@@ -2489,7 +2499,7 @@ app.post('/api/tube/bulk', async (req, res) => {
 });
 
 // Import direct d'un média local (vidéo, audio → music/, photo → photos/) dans Tube.
-app.post('/api/tube/upload', async (req, res) => {
+app.post('/api/tube/upload', uploadLimiter, async (req, res) => {
   if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
   const prof = requireProfile(req, res);
   if (!prof) {
@@ -2525,8 +2535,38 @@ app.post('/api/tube/upload', async (req, res) => {
   } catch {
     /* garde brut */
   }
-  const cleaned = safeName(rawName);
-  const parsedExt = path.extname(cleaned).toLowerCase();
+  let cleaned = safeName(rawName);
+  let parsedExt = path.extname(cleaned).toLowerCase();
+  if (!parsedExt) {
+    const ctype = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+    const EXT_BY_MIME = {
+      'image/jpeg': '.jpg',
+      'image/png': '.png',
+      'image/webp': '.webp',
+      'image/gif': '.gif',
+      'image/avif': '.avif',
+      'image/bmp': '.bmp',
+      'image/tiff': '.tiff',
+      'image/heic': '.heic',
+      'image/heif': '.heif',
+      'image/svg+xml': '.svg',
+      'audio/mpeg': '.mp3',
+      'audio/mp4': '.m4a',
+      'audio/ogg': '.ogg',
+      'audio/opus': '.opus',
+      'audio/wav': '.wav',
+      'audio/flac': '.flac',
+      'video/mp4': '.mp4',
+      'video/webm': '.webm',
+      'video/quicktime': '.mov',
+      'video/x-matroska': '.mkv',
+    };
+    const inferred = EXT_BY_MIME[ctype];
+    if (inferred) {
+      cleaned = safeName(`${cleaned}${inferred}`);
+      parsedExt = inferred;
+    }
+  }
   if (parsedExt && !ALLOWED_UPLOAD_EXTS.has(parsedExt)) {
     req.resume();
     return res.status(415).json({ error: `Format non pris en charge (${parsedExt}).` });
@@ -3192,7 +3232,7 @@ function decoratePlaylist(p, viewerId) {
   let coverUrl = null;
   for (const id of validItems) {
     const v = library.get(id);
-    if (v && (v.mediaType === 'photo' || v.thumb)) {
+    if (v && !(v.encrypted && !vaultStore.isUnlocked(v.ownerId || 'default')) && (v.mediaType === 'photo' || v.thumb)) {
       coverUrl = `/api/tube/thumb/${v.id}`;
       break;
     }
@@ -3242,6 +3282,13 @@ app.post('/api/playlists', (req, res) => {
   });
   try {
     const kind = body.kind ? String(body.kind) : (items.length ? inferPlaylistKind(items) : 'mixed');
+    if (body.reuseExisting) {
+      const existing = playlistStore.findByNameAndOwner(body.name, prof.id, kind);
+      if (existing) {
+        const updated = playlistStore.update(existing.id, { addIds: items }, { profileId: prof.id });
+        return res.status(200).json({ ok: true, reused: true, playlist: decoratePlaylist(updated, prof.id) });
+      }
+    }
     const created = playlistStore.create({
       name: body.name,
       description: body.description,

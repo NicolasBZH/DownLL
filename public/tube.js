@@ -31,6 +31,7 @@
   const importFolder = document.getElementById('ytImportFolder');
   const archiveBtn = document.getElementById('ytArchiveBtn');
   const selectBtn = document.getElementById('ytSelectBtn');
+  const selectAllChk = document.getElementById('ytSelectAllChk');
   const selectBar = document.getElementById('ytSelectBar');
   const selectCount = document.getElementById('ytSelectCount');
   const selectAllBtn = document.getElementById('ytSelectAll');
@@ -149,6 +150,7 @@
   let sortMode = 'newest';
   let groupMode = 'none';
   let selectMode = false;
+  let lastCheckedIdx = -1;
   const selectedIds = new Set();
   let suppressNextClick = false;
   let plModalTargetIds = [];
@@ -168,7 +170,7 @@
 
   const KIND_ICON = { video: '🎬', audio: '🎵', photo: '🖼', mixed: '📋' };
   const KIND_LABEL = { video: 'Playlist vidéo', audio: 'Playlist musique', photo: 'Album / Dossier photo', mixed: 'Playlist mixte' };
-  const SUPPORTED_EXT_RE = /\.(mp4|mkv|webm|mov|m4v|avi|ts|flv|mp3|m4a|ogg|opus|wav|flac|jpg|jpeg|png|webp|gif)$/i;
+  const SUPPORTED_EXT_RE = /\.(mp4|mkv|webm|mov|m4v|avi|ts|flv|mp3|m4a|ogg|opus|wav|flac|jpg|jpeg|jfif|png|webp|gif|avif|bmp|tif|tiff|heic|heif|svg|ico)$/i;
   const ARCHIVE_EXT_RE = /\.(zip|cbz|rar|cbr|7z|tar|tgz|tar\.gz|tar\.bz2|tar\.xz|dlenc)$/i;
 
   try {
@@ -260,8 +262,9 @@
   }
 
   function updateSelectBar() {
-    if (!selectBar) return;
-    selectBar.classList.toggle('hidden', !selectMode);
+    const showBar = selectMode || selectedIds.size > 0;
+    if (selectBar) selectBar.classList.toggle('hidden', !showBar);
+    document.body.classList.toggle('select-mode', showBar);
     if (selectCount) {
       selectCount.textContent = selectedIds.size + ' sélectionnée' + (selectedIds.size > 1 ? 's' : '');
     }
@@ -273,12 +276,21 @@
     if (bulkTagBtn) bulkTagBtn.disabled = emptySel;
     if (bulkShareBtn) bulkShareBtn.disabled = emptySel;
     if (bulkDeleteBtn) bulkDeleteBtn.disabled = emptySel;
+    if (selectAllChk) {
+      const total = currentList.length;
+      const checkedCount = currentList.filter((v) => selectedIds.has(v.id)).length;
+      selectAllChk.disabled = total === 0;
+      selectAllChk.checked = total > 0 && checkedCount === total;
+      selectAllChk.indeterminate = checkedCount > 0 && checkedCount < total;
+    }
   }
 
   function setSelectMode(on) {
     selectMode = !!on;
-    if (!selectMode) selectedIds.clear();
-    document.body.classList.toggle('select-mode', selectMode);
+    if (!selectMode) {
+      selectedIds.clear();
+      lastCheckedIdx = -1;
+    }
     if (selectBtn) selectBtn.classList.toggle('active', selectMode);
     updateSelectBar();
     render();
@@ -726,12 +738,17 @@
 
   function renderCollectionsStrip() {
     if (!collectionsStrip) return;
-    if (activePlaylist || !['photo', 'audio', 'video'].includes(filter)) {
+    if (activePlaylist || !['all', 'photo', 'audio', 'video'].includes(filter)) {
       collectionsStrip.classList.add('hidden');
       collectionsStrip.innerHTML = '';
       return;
     }
-    const matching = playlists.filter((p) => kindOfPlaylist(p) === filter);
+    const matching = filter === 'all' ? playlists : playlists.filter((p) => kindOfPlaylist(p) === filter);
+    if (filter === 'all' && !matching.length) {
+      collectionsStrip.classList.add('hidden');
+      collectionsStrip.innerHTML = '';
+      return;
+    }
     collectionsStrip.innerHTML = '';
     collectionsStrip.classList.remove('hidden');
 
@@ -748,7 +765,7 @@
         img.loading = 'lazy';
         cover.appendChild(img);
       } else {
-        cover.textContent = KIND_ICON[filter] || '📋';
+        cover.textContent = KIND_ICON[kindOfPlaylist(p)] || '📋';
       }
       const body = document.createElement('div');
       body.className = 'yt-col-body';
@@ -765,13 +782,15 @@
       collectionsStrip.appendChild(card);
     }
 
-    const addCard = document.createElement('button');
-    addCard.type = 'button';
-    addCard.className = 'yt-col-card is-new';
-    addCard.textContent =
-      filter === 'photo' ? '+ Nouvel album photo' : filter === 'audio' ? '+ Playlist musique' : '+ Playlist vidéo';
-    addCard.addEventListener('click', () => createPlaylistPrompt([], filter));
-    collectionsStrip.appendChild(addCard);
+    if (filter !== 'all') {
+      const addCard = document.createElement('button');
+      addCard.type = 'button';
+      addCard.className = 'yt-col-card is-new';
+      addCard.textContent =
+        filter === 'photo' ? '+ Nouvel album photo' : filter === 'audio' ? '+ Playlist musique' : '+ Playlist vidéo';
+      addCard.addEventListener('click', () => createPlaylistPrompt([], filter));
+      collectionsStrip.appendChild(addCard);
+    }
   }
 
   function renderPlaylistHeader() {
@@ -1463,8 +1482,7 @@
     a.addEventListener('pointerup', cancelLp);
     a.addEventListener('pointercancel', cancelLp);
     a.addEventListener('click', (e) => {
-      if (e.target.closest('button')) {
-        e.preventDefault();
+      if (e.target.closest('button, input, label')) {
         return;
       }
       if (suppressNextClick) {
@@ -1499,10 +1517,33 @@
     const wrap = document.createElement('div');
     wrap.className = 'yt-thumb-wrap';
 
-    const check = document.createElement('span');
-    check.className = 'yt-card-check';
-    check.textContent = '✓';
-    wrap.appendChild(check);
+    const chkInput = document.createElement('input');
+    chkInput.type = 'checkbox';
+    chkInput.className = 'yt-card-checkbox';
+    chkInput.setAttribute('aria-label', 'Sélectionner ' + (v.title || 'ce média'));
+    chkInput.checked = selectedIds.has(v.id);
+    chkInput.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const myIdx = currentList.findIndex((x) => x.id === v.id);
+      if (e.shiftKey && lastCheckedIdx >= 0 && myIdx >= 0) {
+        const start = Math.min(lastCheckedIdx, myIdx);
+        const end = Math.max(lastCheckedIdx, myIdx);
+        for (let k = start; k <= end; k++) {
+          if (chkInput.checked) selectedIds.add(currentList[k].id);
+          else selectedIds.delete(currentList[k].id);
+        }
+        lastCheckedIdx = myIdx;
+        render();
+        updateSelectBar();
+        return;
+      }
+      if (chkInput.checked) selectedIds.add(v.id);
+      else selectedIds.delete(v.id);
+      lastCheckedIdx = myIdx;
+      a.classList.toggle('selected', chkInput.checked);
+      updateSelectBar();
+    });
+    wrap.appendChild(chkInput);
 
     if (v.vaultLocked) {
       const ph = document.createElement('div');
@@ -1872,6 +1913,7 @@
     grid.classList.toggle('is-grouped', !activePlaylist && groupMode !== 'none');
 
     if (!list.length) {
+      updateSelectBar();
       empty.classList.remove('hidden');
       empty.querySelector('.yt-empty-title').textContent = q
         ? 'Aucun résultat pour « ' + q + ' »'
@@ -1926,6 +1968,7 @@
         grid.appendChild(makeCard(list[i], activePlaylist ? i : -1));
       }
     }
+    updateSelectBar();
   }
 
   async function load() {
@@ -2009,31 +2052,48 @@
     if (importFolderBtn) importFolderBtn.disabled = true;
     const errors = [];
     const folderGroups = new Map();
+    const fallbackFolder = 'Dossier ' + new Date().toLocaleDateString('fr-FR').replace(/\//g, '-');
 
     for (let i = 0; i < list.length; i++) {
       const { file, folder } = list[i];
+      const effectiveFolder = createFolderPlaylists ? (folder || fallbackFolder) : folder;
       const prefix = list.length > 1 ? `Import ${i + 1}/${list.length}` : 'Import';
       importBtn.textContent = `${prefix} 0%…`;
-      const res = await uploadSingleFile(file, prefix, folder);
-      if (!res.ok) errors.push(res.error);
-      else if (createFolderPlaylists && folder && res.video && res.video.id) {
-        if (!folderGroups.has(folder)) folderGroups.set(folder, []);
-        folderGroups.get(folder).push(res.video.id);
+      const res = await uploadSingleFile(file, prefix, effectiveFolder);
+      if (!res.ok) {
+        errors.push(res.error);
+      } else if (createFolderPlaylists && res.video && res.video.id) {
+        if (!folderGroups.has(effectiveFolder)) {
+          folderGroups.set(effectiveFolder, { ids: [], types: new Set() });
+        }
+        const grp = folderGroups.get(effectiveFolder);
+        grp.ids.push(res.video.id);
+        grp.types.add(mediaTypeOf(res.video));
       }
     }
 
+    const createdPlaylists = [];
     if (createFolderPlaylists && folderGroups.size > 0) {
-      await load();
-      for (const [folderPath, ids] of folderGroups.entries()) {
-        if (!ids.length) continue;
+      for (const [folderPath, grp] of folderGroups.entries()) {
+        if (!grp.ids.length) continue;
         const segs = folderPath.split('/').filter(Boolean);
         const name = (segs[segs.length - 1] || folderPath).slice(0, 60);
-        const kind = inferKindFromIds(ids);
-        await fetch('/api/playlists', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, kind, items: ids }),
-        }).catch(() => {});
+        const kind = grp.types.size === 1 ? [...grp.types][0] : 'mixed';
+        try {
+          const pr = await fetch('/api/playlists', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, kind, items: grp.ids, reuseExisting: true }),
+          });
+          const pd = await pr.json().catch(() => ({}));
+          if (!pr.ok) {
+            errors.push(`Album « ${name} » : ${pd.error || 'échec de création'}`);
+          } else if (pd.playlist) {
+            createdPlaylists.push(pd.playlist);
+          }
+        } catch {
+          errors.push(`Album « ${name} » : erreur réseau`);
+        }
       }
     }
 
@@ -2042,9 +2102,28 @@
     if (importFolderBtn) importFolderBtn.disabled = false;
     if (importFile) importFile.value = '';
     if (importFolder) importFolder.value = '';
-    if (errors.length) alert(errors.join('\n'));
-    else toast(`${list.length} fichier${list.length > 1 ? 's' : ''} importé${list.length > 1 ? 's' : ''}` + (folderGroups.size ? ` · ${folderGroups.size} dossier(s)` : ''));
     await load();
+
+    if (errors.length) {
+      toast(`${errors.length} erreur(s) lors de l’import`, true);
+      alert(errors.slice(0, 10).join('\n') + (errors.length > 10 ? `\n… (${errors.length - 10} autres)` : ''));
+    } else {
+      toast(`${list.length} fichier${list.length > 1 ? 's' : ''} importé${list.length > 1 ? 's' : ''}` + (createdPlaylists.length ? ` · ${createdPlaylists.length} dossier(s)/album(s)` : ''));
+    }
+
+    if (createdPlaylists.length === 1) {
+      await openPlaylist(createdPlaylists[0].id);
+    } else if (createdPlaylists.length > 1) {
+      const kinds = new Set(createdPlaylists.map((p) => kindOfPlaylist(p)));
+      if (kinds.size === 1) {
+        const onlyKind = [...kinds][0];
+        if (['photo', 'audio', 'video'].includes(onlyKind)) {
+          filter = onlyKind;
+          chips.forEach((x) => x.classList.toggle('active', x.dataset.filter === onlyKind));
+          render();
+        }
+      }
+    }
   }
 
   async function traverseEntry(entry, prefix = '') {
@@ -2341,6 +2420,15 @@
 
   // Bulk actions
   if (selectBtn) selectBtn.addEventListener('click', () => setSelectMode(!selectMode));
+  if (selectAllChk) {
+    selectAllChk.addEventListener('change', () => {
+      if (selectAllChk.checked) currentList.forEach((v) => selectedIds.add(v.id));
+      else selectedIds.clear();
+      lastCheckedIdx = -1;
+      updateSelectBar();
+      render();
+    });
+  }
   if (selectCancelBtn) selectCancelBtn.addEventListener('click', () => setSelectMode(false));
   if (selectAllBtn) {
     selectAllBtn.addEventListener('click', () => {

@@ -672,17 +672,21 @@ body.tube-watch.sidebar-open .yt-sidebar { transform: translateX(0); }
 .yt-select-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .yt-btn.active { background: var(--yt-red); color: #fff; border-color: var(--yt-red); }
 
-.yt-card-check {
-  position: absolute; top: 8px; left: 8px; z-index: 4;
-  width: 24px; height: 24px; border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, .85); background: rgba(0, 0, 0, .55);
-  color: transparent; font-size: 14px; font-weight: 700;
-  display: none; place-items: center; pointer-events: none;
+.yt-card-checkbox {
+  position: absolute; top: 8px; left: 8px; z-index: 6;
+  width: 22px; height: 22px; margin: 0;
+  accent-color: var(--yt-red); cursor: pointer;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, .55);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .5);
 }
-body.select-mode .yt-card-check { display: grid; }
-.yt-card.selected .yt-card-check {
-  background: var(--yt-red); border-color: var(--yt-red); color: #fff;
+.yt-select-all-label {
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;
 }
+.yt-select-all-label input[type="checkbox"] {
+  width: 16px; height: 16px; margin: 0; accent-color: var(--yt-red); cursor: pointer;
+}
+.yt-card-check { display: none; }
 .yt-card.selected .yt-thumb-wrap { outline: 2px solid var(--yt-red); outline-offset: -2px; }
 body.select-mode .yt-card-fav,
 body.select-mode .yt-card-edit,
@@ -1393,7 +1397,7 @@ body.has-audio-bar .yt-main { padding-bottom: 110px; }
 .yt-enc-badge {
   position: absolute;
   top: 8px;
-  left: 8px;
+  left: 38px;
   background: rgba(0, 0, 0, 0.78);
   color: #fbbf24;
   font-size: 11px;

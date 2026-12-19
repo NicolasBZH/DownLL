@@ -84,7 +84,7 @@ function checkUiAndPlayerAssets() {
     'id="ytCollectionsStrip"', 'id="ytLbSlideshow"', 'id="ytVaultBtn"',
     'id="ytVaultModal"', 'id="ytPlEncrypt"', 'id="ytPlDecrypt"',
     'id="ytBulkEncrypt"', 'id="ytBulkDecrypt"', 'id="ytArcExportPw"',
-    'data-filter="encrypted"',
+    'data-filter="encrypted"', 'id="ytSelectAllChk"',
   ]) {
     assert.ok(tubeHtml.includes(needle), `tube.html manque ${needle}`);
   }
@@ -109,7 +109,7 @@ function checkUiAndPlayerAssets() {
     '.vp-bar', '.vp-progress-wrap', '.vp-seek-ripple', '.vp-fs', '.vp-menu',
     '.vp-fs-top', '.vp-sleep-select', '.vp-unlock-btn', '.vp-cc-btn',
     '.vp-tooltip-thumb', '.yt-bottom-nav', '.yt-tor-btn', '.yt-toast',
-    '.yt-profile-btn', '.yt-modal', '.yt-select-bar', '.yt-card-check',
+    '.yt-profile-btn', '.yt-modal', '.yt-select-bar', '.yt-card-checkbox',
   ]) {
     assert.ok(tubeCss.includes(sel), `tube.css manque ${sel}`);
   }
@@ -125,7 +125,7 @@ function checkUiAndPlayerAssets() {
   );
 
   const swJs = fs.readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');
-  assert.ok(swJs.includes('downll-v30') && swJs.includes("'/profile-ui.js'"), 'sw.js doit mettre à jour le cache');
+  assert.ok(swJs.includes('downll-v31') && swJs.includes("'/profile-ui.js'"), 'sw.js doit mettre à jour le cache');
 
   const sdJs = fs.readFileSync(path.join(ROOT, 'lib', 'browser.js'), 'utf8');
   assert.ok(
@@ -1431,7 +1431,55 @@ async function testMultiMediaAndPlaylists() {
     const secAfter = await req(PORT, '/api/tube/videos', { headers: { Cookie: secCookies } });
     assert.ok(secAfter.json.videos.some((v) => v.id === autoEncUp.json.video.id && v.encrypted && !v.vaultLocked));
 
-    console.log('[9/9] Coffre-fort E2E (encrypt/decrypt, 423, Range 206, .dlenc, profil chiffré) OK');
+    // 8. Formats photo étendus (.avif / .jfif), rafale 65 uploads (0 HTTP 429) & reuseExisting playlist
+    const avifUp = await req(PORT, '/api/tube/upload', {
+      method: 'POST',
+      headers: { Cookie: authCookie, 'X-File-Name': 'test.avif', 'X-Folder-Path': 'Album Burst' },
+      body: jpgBuf,
+    });
+    assert.strictEqual(avifUp.status, 201);
+    assert.strictEqual(avifUp.json.video.mediaType, 'photo');
+    const jfifUp = await req(PORT, '/api/tube/upload', {
+      method: 'POST',
+      headers: { Cookie: authCookie, 'X-File-Name': 'test.jfif', 'X-Folder-Path': 'Album Burst' },
+      body: jpgBuf,
+    });
+    assert.strictEqual(jfifUp.status, 201);
+    assert.strictEqual(jfifUp.json.video.mediaType, 'photo');
+
+    const burstUploads = await Promise.all(
+      Array.from({ length: 65 }, (_, idx) =>
+        req(PORT, '/api/tube/upload', {
+          method: 'POST',
+          headers: { Cookie: authCookie, 'X-File-Name': `burst_${idx}.jpg`, 'X-Folder-Path': 'Album Burst' },
+          body: jpgBuf,
+        })
+      )
+    );
+    assert.ok(burstUploads.every((x) => x.status === 201), 'Une rafale de 65 uploads photo ne doit pas déclencher 429');
+
+    const reuse1 = await req(PORT, '/api/playlists', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { name: 'Album Burst', kind: 'photo', items: [avifUp.json.video.id], reuseExisting: true },
+    });
+    assert.strictEqual(reuse1.status, 201);
+    const reuse2 = await req(PORT, '/api/playlists', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: {
+        name: 'Album Burst',
+        kind: 'photo',
+        items: [jfifUp.json.video.id, ...burstUploads.map((x) => x.json.video.id)],
+        reuseExisting: true,
+      },
+    });
+    assert.strictEqual(reuse2.status, 200);
+    assert.strictEqual(reuse2.json.reused, true);
+    assert.strictEqual(reuse2.json.playlist.id, reuse1.json.playlist.id);
+    assert.strictEqual(reuse2.json.playlist.items.length, 67);
+
+    console.log('[9/9] Coffre-fort E2E + Photos (.avif/.jfif, rafale 65 uploads, reuseExisting) OK');
   } finally {
     await stopServer(child);
     fs.rmSync(tmpBase, { recursive: true, force: true });
