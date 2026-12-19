@@ -73,6 +73,9 @@
             <button id="ytFav" class="yt-btn" type="button" title="Ajouter aux favoris">
               <span>☆ Favori</span>
             </button>
+            <button id="ytAddPlaylist" class="yt-btn" type="button" title="Ajouter à une playlist">
+              <span>📋 + Playlist</span>
+            </button>
             <button id="ytProfileShare" class="yt-btn" type="button" title="Partager à d'autres profils">
               <span>👥 Profils</span>
             </button>
@@ -135,6 +138,20 @@
       </div>
     </main>
 
+    <div id="ytPlaylistModal" class="yt-modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="ytPlModalTitle">
+      <div class="yt-modal">
+        <div class="yt-modal-head">
+          <h3 id="ytPlModalTitle" class="yt-modal-title">Ajouter à une playlist</h3>
+          <button id="ytPlModalClose" class="yt-icon-btn" type="button" aria-label="Fermer">✕</button>
+        </div>
+        <div id="ytPlModalList" class="yt-pl-modal-list"></div>
+        <form id="ytPlModalForm" class="yt-pl-modal-form">
+          <input id="ytPlModalNewName" type="text" maxlength="60" placeholder="Nouvelle playlist…" class="yt-modal-input" />
+          <button class="yt-btn yt-btn-primary" type="submit">Créer</button>
+        </form>
+      </div>
+    </div>
+
     <nav class="yt-bottom-nav" aria-label="Navigation mobile">
       <a class="yt-bnav-item active" href="/tube">
         <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M4 10v10h5v-6h6v6h5V10l-8-7-8 7z"/></svg>
@@ -162,6 +179,12 @@
         var errEl = document.getElementById('ytError');
         var missing = document.getElementById('ytMissing');
         var favBtn = document.getElementById('ytFav');
+        var addPlaylistBtn = document.getElementById('ytAddPlaylist');
+        var plModal = document.getElementById('ytPlaylistModal');
+        var plModalClose = document.getElementById('ytPlModalClose');
+        var plModalList = document.getElementById('ytPlModalList');
+        var plModalForm = document.getElementById('ytPlModalForm');
+        var plModalNewName = document.getElementById('ytPlModalNewName');
         var profileShareBtn = document.getElementById('ytProfileShare');
         var shareBtn = document.getElementById('ytShare');
         var renameBtn = document.getElementById('ytRename');
@@ -191,7 +214,12 @@
         var menuBtn = document.getElementById('ytMenuBtn');
         var sidebarBg = document.getElementById('ytSidebarBg');
         var logoutBtn = document.getElementById('ytLogout');
-        var activeTag = new URLSearchParams(location.search).get('tag') || '';
+        var qsParams = new URLSearchParams(location.search);
+        var activeTag = qsParams.get('tag') || '';
+        var activePlaylistId = qsParams.get('playlist') || '';
+        var navSuffix = activePlaylistId
+          ? '?playlist=' + encodeURIComponent(activePlaylistId)
+          : (activeTag ? '?tag=' + encodeURIComponent(activeTag) : '');
         var hasThumb = false;
         var thumbCaptured = false;
         var videoFound = true;
@@ -379,21 +407,49 @@
         });
         player.addEventListener('seeked', tryCaptureThumb);
 
-        fetch('/api/tube/videos')
-          .then(function (r) {
+        Promise.all([
+          fetch('/api/tube/videos').then(function (r) {
             if (r.status === 401) { location.reload(); return Promise.reject(new Error('auth')); }
             if (r.status === 403) { needsReloadOnProfile = true; return Promise.reject(new Error('locked')); }
             return r.ok ? r.json() : Promise.reject(new Error('liste'));
-          })
-          .then(function (d) {
+          }),
+          activePlaylistId
+            ? fetch('/api/playlists/' + encodeURIComponent(activePlaylistId))
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .catch(function () { return null; })
+            : Promise.resolve(null),
+        ])
+          .then(function (results) {
+            var d = results[0];
+            var plData = results[1];
             if (d.activeProfile && d.activeProfile.id) loadedProfileId = d.activeProfile.id;
             var videos = d.videos || [];
+            var plItems = plData && Array.isArray(plData.items) ? plData.items : null;
             var v = videos.find(function (x) { return x.id === id; });
+            if (!v && plItems) v = plItems.find(function (x) { return x.id === id; });
             if (!v) {
               showMissing();
               return;
             }
-            hasThumb = !!v.thumb;
+            var mediaType = v.mediaType || 'video';
+            if (mediaType === 'photo' && playerWrap) {
+              var pw = document.createElement('div');
+              pw.className = 'yt-photo-watch';
+              var pi = document.createElement('img');
+              pi.src = v.fileUrl || v.thumb || ('/api/tube/stream/' + encodeURIComponent(id));
+              pi.alt = v.title || '';
+              pw.appendChild(pi);
+              playerWrap.innerHTML = '';
+              playerWrap.appendChild(pw);
+              if (clipToggle) clipToggle.classList.add('hidden');
+              if (mp3Btn) mp3Btn.classList.add('hidden');
+              if (subUploadBtn) subUploadBtn.classList.add('hidden');
+              hasThumb = true;
+            } else if (mediaType === 'audio') {
+              if (clipToggle) clipToggle.classList.add('hidden');
+              if (subUploadBtn) subUploadBtn.classList.add('hidden');
+            }
+            hasThumb = hasThumb || !!v.thumb;
             isOwner = v.isOwner !== false;
             currentSharedWith = Array.isArray(v.sharedWith) ? v.sharedWith : [];
             isFavorite = !!v.favorite;
@@ -416,22 +472,27 @@
             titleEl.textContent = v.title;
             document.title = v.title + ' — DownLL Tube';
             dateEl.textContent = [fmtDate(v.addedAt), fmtSize(v.size)].filter(Boolean).join(' · ');
-            if (v.thumb) player.poster = v.thumb;
-            if (customPlayer) {
-              customPlayer.setMetadata({ title: v.title, thumb: v.thumb });
-              if (typeof customPlayer.setSubtitles === 'function') {
-                customPlayer.setSubtitles(v.subs || []);
-              }
-              if (typeof customPlayer.setStoryboard === 'function') {
-                fetch('/api/tube/storyboard/' + encodeURIComponent(id))
-                  .then(function (sr) { return sr.status === 200 ? sr.json() : null; })
-                  .then(function (info) { if (info) customPlayer.setStoryboard(info); })
-                  .catch(function () {});
+            if (mediaType !== 'photo') {
+              if (v.thumb) player.poster = v.thumb;
+              if (customPlayer) {
+                customPlayer.setMetadata({ title: v.title, thumb: v.thumb });
+                if (typeof customPlayer.setSubtitles === 'function') {
+                  customPlayer.setSubtitles(v.subs || []);
+                }
+                if (mediaType === 'video' && typeof customPlayer.setStoryboard === 'function') {
+                  fetch('/api/tube/storyboard/' + encodeURIComponent(id))
+                    .then(function (sr) { return sr.status === 200 ? sr.json() : null; })
+                    .then(function (info) { if (info) customPlayer.setStoryboard(info); })
+                    .catch(function () {});
+                }
               }
             }
 
             var pool = videos;
-            if (activeTag) {
+            if (plItems && plItems.length && plData.playlist) {
+              pool = plItems;
+              if (relatedTitleEl) relatedTitleEl.textContent = 'Playlist : ' + plData.playlist.name;
+            } else if (activeTag) {
               var tagged = videos.filter(function (x) {
                 return (x.tags || []).some(function (t) { return String(t).toLowerCase() === activeTag.toLowerCase(); });
               });
@@ -440,7 +501,7 @@
                 if (relatedTitleEl) relatedTitleEl.textContent = 'Collection : #' + activeTag;
               }
             }
-            var suffix = activeTag ? '?tag=' + encodeURIComponent(activeTag) : '';
+            var suffix = navSuffix;
             var idx = pool.findIndex(function (x) { return x.id === id; });
             var prevVideo = idx > 0 ? pool[idx - 1] : null;
             nextVideo = idx >= 0 && idx + 1 < pool.length ? pool[idx + 1] : (pool.length > 1 ? pool[0] : null);
@@ -508,7 +569,7 @@
             sec -= 1;
             if (sec <= 0) {
               clearInterval(autoplayTimer);
-              location.href = (nextVideo.url || ('/watch/' + nextVideo.id)) + (activeTag ? '?tag=' + encodeURIComponent(activeTag) : '');
+              location.href = (nextVideo.url || ('/watch/' + nextVideo.id)) + navSuffix;
               return;
             }
             nextCountdown.textContent = String(sec);
@@ -523,7 +584,7 @@
         if (nextNow) {
           nextNow.addEventListener('click', function () {
             clearInterval(autoplayTimer);
-            if (nextVideo) location.href = (nextVideo.url || ('/watch/' + nextVideo.id)) + (activeTag ? '?tag=' + encodeURIComponent(activeTag) : '');
+            if (nextVideo) location.href = (nextVideo.url || ('/watch/' + nextVideo.id)) + navSuffix;
           });
         }
 
@@ -651,6 +712,75 @@
           errEl.textContent = 'Impossible de lire ce format vidéo dans ce navigateur. Tu peux tout de même la télécharger.';
           errEl.classList.remove('hidden');
         });
+
+        function openWatchPlaylistModal() {
+          if (!plModal || !plModalList) return;
+          plModalList.innerHTML = '';
+          fetch('/api/playlists')
+            .then(function (r) { return r.ok ? r.json() : { playlists: [] }; })
+            .then(function (d) {
+              var owned = (d.playlists || []).filter(function (p) { return p.isOwner !== false; });
+              if (!owned.length) {
+                var emptyP = document.createElement('p');
+                emptyP.style.cssText = 'color:var(--muted);font-size:13px;margin:6px 0;';
+                emptyP.textContent = 'Aucune playlist — créez-en une ci-dessous.';
+                plModalList.appendChild(emptyP);
+              }
+              owned.forEach(function (pl) {
+                var row = document.createElement('label');
+                row.className = 'yt-pl-modal-row';
+                var chk = document.createElement('input');
+                chk.type = 'checkbox';
+                chk.checked = (pl.items || []).indexOf(id) >= 0;
+                chk.addEventListener('change', function () {
+                  chk.disabled = true;
+                  fetch('/api/playlists/' + encodeURIComponent(pl.id), {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(chk.checked ? { addIds: [id] } : { removeIds: [id] })
+                  })
+                    .then(function (r) { if (!r.ok) chk.checked = !chk.checked; })
+                    .catch(function () { chk.checked = !chk.checked; })
+                    .finally(function () { chk.disabled = false; });
+                });
+                var nm = document.createElement('span');
+                nm.style.flex = '1';
+                nm.textContent = pl.name;
+                var cnt = document.createElement('span');
+                cnt.className = 'yt-side-pl-count';
+                cnt.textContent = String(pl.itemCount != null ? pl.itemCount : (pl.items || []).length);
+                row.append(chk, nm, cnt);
+                plModalList.appendChild(row);
+              });
+              plModal.classList.remove('hidden');
+            })
+            .catch(function () {});
+        }
+        if (addPlaylistBtn) addPlaylistBtn.addEventListener('click', openWatchPlaylistModal);
+        if (plModalClose) plModalClose.addEventListener('click', function () { plModal.classList.add('hidden'); });
+        if (plModal) {
+          plModal.addEventListener('click', function (e) {
+            if (e.target === plModal) plModal.classList.add('hidden');
+          });
+        }
+        if (plModalForm) {
+          plModalForm.addEventListener('submit', function (e) {
+            e.preventDefault();
+            var nm = (plModalNewName.value || '').trim();
+            if (!nm) return;
+            fetch('/api/playlists', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ name: nm, items: [id] })
+            })
+              .then(function (r) { return r.ok ? r.json() : Promise.reject(); })
+              .then(function () {
+                plModalNewName.value = '';
+                openWatchPlaylistModal();
+              })
+              .catch(function () {});
+          });
+        }
 
         if (profileShareBtn) {
           profileShareBtn.addEventListener('click', function () {

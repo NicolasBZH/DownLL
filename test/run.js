@@ -73,7 +73,13 @@ function checkUiAndPlayerAssets() {
   }
 
   const tubeHtml = fs.readFileSync(path.join(ROOT, 'public', 'tube.html'), 'utf8');
-  for (const needle of ['data-filter="shared"', 'id="ytSelectBtn"', 'id="ytSelectBar"', 'id="ytBulkShare"']) {
+  for (const needle of [
+    'data-filter="shared"', 'data-filter="video"', 'data-filter="audio"',
+    'data-filter="photo"', 'data-filter="unwatched"', 'id="ytSelectBtn"',
+    'id="ytSelectBar"', 'id="ytBulkShare"', 'id="ytGroupBy"', 'id="ytAutoOrgBtn"',
+    'id="ytNewPlaylistBtn"', 'id="ytBulkPlaylist"', 'id="ytLightbox"',
+    'id="ytAudioBar"', 'id="ytPlaylistHeader"', 'id="ytPlaylistModal"',
+  ]) {
     assert.ok(tubeHtml.includes(needle), `tube.html manque ${needle}`);
   }
 
@@ -82,6 +88,7 @@ function checkUiAndPlayerAssets() {
     'src="/player.js"', 'DownLLPlayer.attach', 'playsinline', 'webkit-playsinline',
     'ytAutoplay', 'ytRename', 'ytFav', 'ytShare', 'ytTheater', 'ytClipPanel',
     'ytMp3', 'ytTags', 'ytProfileShare', 'ytSubUpload', 'ytSubFile', 'ytSharedBadge',
+    'ytAddPlaylist', 'ytPlaylistModal',
   ]) {
     assert.ok(watchHtml.includes(needle), `watch.html manque ${needle}`);
   }
@@ -112,7 +119,7 @@ function checkUiAndPlayerAssets() {
   );
 
   const swJs = fs.readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');
-  assert.ok(swJs.includes('downll-v27') && swJs.includes("'/profile-ui.js'"), 'sw.js doit mettre à jour le cache');
+  assert.ok(swJs.includes('downll-v28') && swJs.includes("'/profile-ui.js'"), 'sw.js doit mettre à jour le cache');
 
   const sdJs = fs.readFileSync(path.join(ROOT, 'lib', 'browser.js'), 'utf8');
   assert.ok(
@@ -205,7 +212,23 @@ function checkBrowserUtils() {
   assert.strictEqual(bu.torProxyFor('socks5h://user:pw@tor:9050').server, 'socks5://tor:9050');
   assert.ok(bu.toNetscape([{ domain: '.example.com', path: '/', secure: true, expires: 123, name: 'sid', value: 'abc' }]).includes('sid\tabc'));
   assert.ok(bu.browserStatePath('/data/media', 'p_abc../123').endsWith(path.join('browser-sessions', 'p_abc123.json')));
-  console.log('[3/7] Utilitaires navigateur (recherche, adblock, sniffer, cookies) OK');
+  const mo = require('../lib/media-organizer');
+  assert.strictEqual(mo.detectMediaType('clip.mp4'), 'video');
+  assert.strictEqual(mo.detectMediaType('song.mp3'), 'audio');
+  assert.strictEqual(mo.detectMediaType('pic.JPG'), 'photo');
+  assert.strictEqual(mo.detectMediaType('notes.txt'), null);
+  assert.strictEqual(mo.detectSourceSite('https://www.youtube.com/watch?v=abc'), 'YouTube');
+  assert.strictEqual(mo.detectSourceSite('https://m.tiktok.com/@a/video/1'), 'TikTok');
+  assert.strictEqual(mo.detectSourceSite(''), 'local');
+  assert.strictEqual(mo.autoClassify({ mediaType: 'photo', fileName: 'Screenshot_2026.png' }).category, 'Photos');
+  assert.ok(mo.autoClassify({ mediaType: 'photo', fileName: 'Screenshot_2026.png' }).suggestedTags.includes('Capture'));
+  assert.strictEqual(mo.autoClassify({ mediaType: 'audio', title: 'Track Remix', duration: 200 }).category, 'Musique');
+  assert.ok(mo.autoClassify({ mediaType: 'audio', title: 'Track Remix', duration: 200 }).suggestedTags.includes('Remix'));
+  assert.strictEqual(mo.autoClassify({ mediaType: 'audio', title: 'Episode 42', duration: 1800 }).category, 'Podcast');
+  assert.strictEqual(mo.autoClassify({ mediaType: 'video', title: 'Fast clip', duration: 30 }).category, 'Shorts');
+  assert.strictEqual(mo.autoClassify({ mediaType: 'video', title: 'Minecraft gameplay', duration: 600 }).category, 'Gaming');
+  assert.strictEqual(mo.autoClassify({ mediaType: 'video', title: 'Comment installer Docker', duration: 400 }).category, 'Tutoriels');
+  console.log('[3/7] Utilitaires navigateur & media-organizer OK');
 }
 
 // ---------------------------------------------------------------------------
@@ -396,7 +419,10 @@ async function testTubeAndQuota() {
     // Suppression
     assert.strictEqual((await req(PORT, `/api/tube/${vid}`, { method: 'DELETE' })).status, 200);
     assert.strictEqual((await req(PORT, `/api/tube/${vid2}`, { method: 'DELETE' })).status, 200);
-    assert.deepStrictEqual(fs.readdirSync(mediaDir).filter((x) => x !== 'profiles.json'), []);
+    assert.deepStrictEqual(
+      fs.readdirSync(mediaDir).filter((x) => !['profiles.json', 'playlists.json', 'photos', 'music'].includes(x)),
+      []
+    );
 
     // Quota disque MAX_MEDIA_GB (ex. 0.0001 Go ~ 107 Ko) : l'ancienne vidéo est purgée
     await stopServer(child);
@@ -853,6 +879,194 @@ async function testDefaultPinAndProfiles() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 6. Multi-médias (photos/musique), auto-organisation & playlists (+ partage/persistance)
+// ---------------------------------------------------------------------------
+async function testMultiMediaAndPlaylists() {
+  const PORT = 3464;
+  const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'downll-test-mm-'));
+  const tmpDir = path.join(tmpBase, 'tmp');
+  const mediaDir = path.join(tmpBase, 'media');
+  fs.mkdirSync(tmpDir, { recursive: true });
+  fs.mkdirSync(mediaDir, { recursive: true });
+
+  let child = startServer(PORT, {
+    TMP_DIR: tmpDir,
+    MEDIA_DIR: mediaDir,
+    TUBE: '1',
+    AUTH_PASSWORD: undefined,
+    AUTH_PIN: undefined,
+  });
+
+  try {
+    await waitHealth(PORT);
+    const loginRes = await req(PORT, '/api/login', { method: 'POST', body: { pin: '4566' } });
+    assert.strictEqual(loginRes.status, 200);
+    const authCookie = String(loginRes.headers['set-cookie'][0] || '').split(';')[0];
+
+    // 1. Upload photo -> MEDIA_DIR/photos/
+    const jpgBuf = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9]);
+    let r = await req(PORT, '/api/tube/upload', {
+      method: 'POST',
+      headers: { Cookie: authCookie, 'X-File-Name': 'Screenshot_Vacances.jpg' },
+      body: jpgBuf,
+    });
+    assert.strictEqual(r.status, 201);
+    const photo = r.json.video;
+    assert.strictEqual(photo.mediaType, 'photo');
+    assert.strictEqual(photo.category, 'Photos');
+    assert.ok(photo.tags.includes('Capture'));
+    assert.ok(fs.existsSync(path.join(mediaDir, 'photos', 'Screenshot_Vacances.jpg')));
+    const thumbPhoto = await req(PORT, `/api/tube/thumb/${photo.id}`, { headers: { Cookie: authCookie } });
+    assert.strictEqual(thumbPhoto.status, 200);
+    assert.strictEqual(thumbPhoto.headers['content-type'], 'image/jpeg');
+
+    // 2. Upload musique -> MEDIA_DIR/music/
+    const mp3Buf = Buffer.alloc(2048, 0x41);
+    r = await req(PORT, '/api/tube/upload', {
+      method: 'POST',
+      headers: { Cookie: authCookie, 'X-File-Name': 'Summer_Remix.mp3' },
+      body: mp3Buf,
+    });
+    assert.strictEqual(r.status, 201);
+    const audio = r.json.video;
+    assert.strictEqual(audio.mediaType, 'audio');
+    assert.strictEqual(audio.category, 'Musique');
+    assert.ok(audio.tags.includes('Remix'));
+    assert.ok(fs.existsSync(path.join(mediaDir, 'music', 'Summer_Remix.mp3')));
+
+    // 3. Upload vidéo + auto-organize
+    r = await req(PORT, '/api/tube/upload', {
+      method: 'POST',
+      headers: { Cookie: authCookie, 'X-File-Name': 'Minecraft_Gameplay_Test.mp4' },
+      body: Buffer.alloc(2048, 0x55),
+    });
+    assert.strictEqual(r.status, 201);
+    const vid = r.json.video;
+    assert.strictEqual(vid.mediaType, 'video');
+    assert.strictEqual(vid.category, 'Gaming');
+
+    // Changement manuel puis auto-organize
+    await req(PORT, `/api/tube/${vid.id}`, {
+      method: 'PATCH',
+      headers: { Cookie: authCookie },
+      body: { category: 'Autre' },
+    });
+    r = await req(PORT, '/api/tube/auto-organize', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: {},
+    });
+    assert.strictEqual(r.status, 200);
+    assert.ok(r.json.updated >= 1);
+    assert.strictEqual(r.json.categories.Gaming, 1);
+
+    // 4. Création profil secondaire + Playlists CRUD + bulk + partage
+    const p2Res = await req(PORT, '/api/profiles', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { name: 'Claire' },
+    });
+    assert.strictEqual(p2Res.status, 201);
+    const claireId = p2Res.json.profile.id;
+    const claireSel = await req(PORT, '/api/profiles/select', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { id: claireId },
+    });
+    const claireCookies = `${authCookie}; ${String(claireSel.headers['set-cookie'][0] || '').split(';')[0]}`;
+
+    // Création playlist dans Principal
+    r = await req(PORT, '/api/playlists', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { name: 'Favoris Mix', items: [vid.id] },
+    });
+    assert.strictEqual(r.status, 201);
+    const plId = r.json.playlist.id;
+    assert.ok(plId.startsWith('pl_'));
+
+    // Bulk add photo + audio à la playlist
+    r = await req(PORT, '/api/tube/bulk', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { action: 'playlist', ids: [photo.id, audio.id], playlistId: plId },
+    });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.json.affected, 2);
+    assert.strictEqual(r.json.playlist.items.length, 3);
+
+    // Réordonnancement
+    r = await req(PORT, `/api/playlists/${plId}`, {
+      method: 'PATCH',
+      headers: { Cookie: authCookie },
+      body: { items: [audio.id, photo.id, vid.id] },
+    });
+    assert.strictEqual(r.status, 200);
+    assert.deepStrictEqual(r.json.playlist.items, [audio.id, photo.id, vid.id]);
+
+    // Claire ne voit pas la playlist avant partage
+    assert.strictEqual((await req(PORT, '/api/playlists', { headers: { Cookie: claireCookies } })).json.playlists.length, 0);
+
+    // Partage playlist vers Claire
+    r = await req(PORT, `/api/playlists/${plId}`, {
+      method: 'PATCH',
+      headers: { Cookie: authCookie },
+      body: { sharedWith: [claireId] },
+    });
+    assert.strictEqual(r.status, 200);
+
+    // Claire voit la playlist, lit ses éléments et son stream, mais ne peut pas la modifier (403)
+    const clairePls = await req(PORT, '/api/playlists', { headers: { Cookie: claireCookies } });
+    assert.strictEqual(clairePls.json.playlists.length, 1);
+    assert.strictEqual(clairePls.json.playlists[0].isOwner, false);
+    const clairePlDetail = await req(PORT, `/api/playlists/${plId}`, { headers: { Cookie: claireCookies } });
+    assert.strictEqual(clairePlDetail.status, 200);
+    assert.strictEqual(clairePlDetail.json.items.length, 3);
+    assert.strictEqual((await req(PORT, `/api/tube/stream/${audio.id}`, { headers: { Cookie: claireCookies } })).status, 200);
+    assert.strictEqual(
+      (await req(PORT, `/api/playlists/${plId}`, {
+        method: 'PATCH',
+        headers: { Cookie: claireCookies },
+        body: { name: 'Hack' },
+      })).status,
+      403
+    );
+
+    // Persistance au redémarrage
+    await stopServer(child);
+    child = startServer(PORT, {
+      TMP_DIR: tmpDir,
+      MEDIA_DIR: mediaDir,
+      TUBE: '1',
+      AUTH_PASSWORD: undefined,
+      AUTH_PIN: undefined,
+    });
+    await waitHealth(PORT);
+    const reloadedVids = (await req(PORT, '/api/tube/videos', { headers: { Cookie: authCookie } })).json.videos;
+    assert.strictEqual(reloadedVids.length, 3);
+    assert.ok(reloadedVids.some((x) => x.id === photo.id && x.mediaType === 'photo'));
+    assert.ok(reloadedVids.some((x) => x.id === audio.id && x.mediaType === 'audio'));
+    const reloadedPl = (await req(PORT, '/api/playlists', { headers: { Cookie: authCookie } })).json.playlists;
+    assert.strictEqual(reloadedPl.length, 1);
+    assert.deepStrictEqual(reloadedPl[0].items, [audio.id, photo.id, vid.id]);
+
+    // Suppression d'un média -> retrait automatique de la playlist
+    assert.strictEqual((await req(PORT, `/api/tube/${photo.id}`, { method: 'DELETE', headers: { Cookie: authCookie } })).status, 200);
+    const afterDelPl = (await req(PORT, `/api/playlists/${plId}`, { headers: { Cookie: authCookie } })).json.playlist;
+    assert.deepStrictEqual(afterDelPl.items, [audio.id, vid.id]);
+
+    // Suppression de la playlist
+    assert.strictEqual((await req(PORT, `/api/playlists/${plId}`, { method: 'DELETE', headers: { Cookie: authCookie } })).status, 200);
+    assert.strictEqual((await req(PORT, '/api/playlists', { headers: { Cookie: authCookie } })).json.playlists.length, 0);
+
+    console.log('[7/7] Multi-médias (photos/musique), Auto-organisation & Playlists OK');
+  } finally {
+    await stopServer(child);
+    fs.rmSync(tmpBase, { recursive: true, force: true });
+  }
+}
+
 (async () => {
   checkSyntax();
   checkUiAndPlayerAssets();
@@ -860,5 +1074,6 @@ async function testDefaultPinAndProfiles() {
   await testTubeAndQuota();
   await testTorBatchAndAuth();
   await testDefaultPinAndProfiles();
-  console.log('[7/7] ALL_NPM_TESTS_PASSED');
+  await testMultiMediaAndPlaylists();
+  console.log('ALL_NPM_TESTS_PASSED');
 })();

@@ -24,7 +24,7 @@
         <button id="ytSearchBack" class="yt-icon-btn yt-search-back" type="button" aria-label="Fermer la recherche">
           <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
         </button>
-        <input id="ytSearch" type="search" placeholder="Rechercher" autocomplete="off" />
+        <input id="ytSearch" type="search" placeholder="Rechercher (titre, tag, catégorie…)" autocomplete="off" />
       </div>
       <button id="ytSearchToggle" class="yt-icon-btn yt-search-toggle" type="button" aria-label="Rechercher">
         <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
@@ -49,7 +49,7 @@
     <div class="yt-shell">
       <!-- Barre latérale -->
       <nav id="ytSidebar" class="yt-sidebar">
-        <a class="yt-side-item active" href="/tube" title="Accueil">
+        <a class="yt-side-item active" href="/tube" id="ytSideHome" title="Accueil">
           <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M4 10v10h5v-6h6v6h5V10l-8-7-8 7z"/></svg>
           <span>Accueil</span>
         </a>
@@ -57,6 +57,12 @@
           <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 3v10.6l3.3-3.3 1.4 1.4L12 17 7.3 11.7l1.4-1.4L12 13.6V3zM5 19h14v2H5v-2z"/></svg>
           <span>Téléchargeur</span>
         </a>
+        <div class="yt-side-sep"></div>
+        <div class="yt-side-section-head">
+          <span>Playlists</span>
+          <button id="ytNewPlaylistBtn" class="yt-side-add-btn" type="button" title="Créer une playlist" aria-label="Créer une playlist">+</button>
+        </div>
+        <div id="ytSidebarPlaylists" class="yt-side-playlists"></div>
       </nav>
       <div id="ytSidebarBg" class="yt-sidebar-bg hidden"></div>
 
@@ -65,29 +71,64 @@
         <div class="yt-toolbar">
           <div class="yt-chips">
             <button class="yt-chip active" type="button" data-filter="all">Tout</button>
+            <button class="yt-chip" type="button" data-filter="video">🎬 Vidéos</button>
+            <button class="yt-chip" type="button" data-filter="audio">🎵 Musiques</button>
+            <button class="yt-chip" type="button" data-filter="photo">🖼 Photos</button>
             <button class="yt-chip" type="button" data-filter="recent">Récentes</button>
+            <button class="yt-chip" type="button" data-filter="unwatched">Non vues</button>
             <button class="yt-chip" type="button" data-filter="favorites">★ Favoris</button>
             <button class="yt-chip" type="button" data-filter="shared">👥 Partagées</button>
             <div id="ytTagChips" class="yt-tag-chips"></div>
-            <select id="ytSort" class="yt-select" aria-label="Trier les vidéos">
+            <select id="ytSort" class="yt-select" aria-label="Trier les médias">
               <option value="newest">Plus récentes</option>
               <option value="oldest">Plus anciennes</option>
               <option value="title">Titre A→Z</option>
-              <option value="duration">Durée</option>
+              <option value="title_desc">Titre Z→A</option>
+              <option value="duration_desc">Durée ↓</option>
+              <option value="duration_asc">Durée ↑</option>
+              <option value="size_desc">Taille ↓</option>
+              <option value="size_asc">Taille ↑</option>
+            </select>
+            <select id="ytGroupBy" class="yt-select" aria-label="Regrouper les médias">
+              <option value="none">Sans groupe</option>
+              <option value="type">Par type</option>
+              <option value="category">Par catégorie</option>
+              <option value="month">Par mois</option>
+              <option value="source">Par source</option>
             </select>
           </div>
           <div class="yt-toolbar-right">
             <span id="ytUsage" class="yt-usage"></span>
+            <button id="ytAutoOrgBtn" class="yt-btn" type="button" title="Classer automatiquement les médias">✨ Auto-trier</button>
             <button id="ytSelectBtn" class="yt-btn" type="button" title="Sélection multiple">☑ Sélectionner</button>
-            <button id="ytImportBtn" class="yt-btn" type="button" title="Importer un fichier vidéo">⬆ Importer</button>
-            <input id="ytImportFile" type="file" accept="video/*,.mp4,.mkv,.webm,.mov,.m4v,.avi,.ts,.flv" class="hidden" />
+            <button id="ytImportBtn" class="yt-btn" type="button" title="Importer des vidéos, photos ou musiques">⬆ Importer</button>
+            <input id="ytImportFile" type="file" multiple accept="video/*,audio/*,image/*,.mp4,.mkv,.webm,.mov,.m4v,.avi,.ts,.flv,.mp3,.m4a,.ogg,.opus,.wav,.flac,.jpg,.jpeg,.png,.webp,.gif" class="hidden" />
           </div>
         </div>
+
+        <!-- En-tête de playlist active -->
+        <section id="ytPlaylistHeader" class="yt-pl-header hidden" aria-label="Playlist active">
+          <div class="yt-pl-info">
+            <div class="yt-pl-eyebrow">Playlist</div>
+            <h1 id="ytPlTitle" class="yt-pl-title"></h1>
+            <p id="ytPlDesc" class="yt-pl-desc hidden"></p>
+            <div id="ytPlMeta" class="yt-pl-meta"></div>
+          </div>
+          <div class="yt-pl-actions">
+            <button id="ytPlPlay" class="yt-btn yt-btn-primary" type="button">▶ Tout lire</button>
+            <button id="ytPlShuffle" class="yt-btn" type="button">🔀 Aléatoire</button>
+            <button id="ytPlRename" class="yt-btn" type="button">Renommer</button>
+            <button id="ytPlShare" class="yt-btn" type="button">👥 Partager</button>
+            <button id="ytPlDelete" class="yt-btn yt-btn-danger" type="button">Supprimer</button>
+            <button id="ytPlClose" class="yt-btn" type="button" aria-label="Fermer la playlist">✕</button>
+          </div>
+        </section>
 
         <div id="ytSelectBar" class="yt-select-bar hidden" role="region" aria-label="Actions groupées">
           <span id="ytSelectCount" class="yt-select-count">0 sélectionnée(s)</span>
           <div class="yt-select-actions">
             <button id="ytSelectAll" class="yt-btn" type="button">Tout</button>
+            <button id="ytBulkPlaylist" class="yt-btn" type="button">📋 + Playlist</button>
             <button id="ytBulkTag" class="yt-btn" type="button">+ Tag</button>
             <button id="ytBulkShare" class="yt-btn" type="button">👥 Partager</button>
             <button id="ytBulkDelete" class="yt-btn yt-btn-danger" type="button">Supprimer</button>
@@ -101,11 +142,95 @@
           <div class="yt-empty-art" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="64" height="64"><path fill="#717171" d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-11zm6.5 1.6v5.8l5-2.9-5-2.9z"/></svg>
           </div>
-          <p class="yt-empty-title">Aucune vidéo pour l'instant</p>
-          <p>Télécharge une vidéo depuis le téléchargeur DownLL&nbsp;: elle apparaîtra ici une fois prête.</p>
+          <p class="yt-empty-title">Aucun média pour l'instant</p>
+          <p>Télécharge un contenu depuis DownLL ou importe des vidéos, musiques et photos ici.</p>
           <a class="yt-btn yt-btn-primary" href="/">Aller au téléchargeur</a>
         </div>
       </main>
+    </div>
+
+    <!-- Modal réutilisable d'ajout à une playlist -->
+    <div id="ytPlaylistModal" class="yt-modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="ytPlModalTitle">
+      <div class="yt-modal">
+        <div class="yt-modal-head">
+          <h3 id="ytPlModalTitle" class="yt-modal-title">Ajouter à une playlist</h3>
+          <button id="ytPlModalClose" class="yt-icon-btn" type="button" aria-label="Fermer">✕</button>
+        </div>
+        <div id="ytPlModalList" class="yt-pl-modal-list"></div>
+        <form id="ytPlModalForm" class="yt-pl-modal-form">
+          <input id="ytPlModalNewName" type="text" maxlength="60" placeholder="Nouvelle playlist…" class="yt-modal-input" />
+          <button class="yt-btn yt-btn-primary" type="submit">Créer</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Modal de partage de playlist -->
+    <div id="ytPlShareModal" class="yt-modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="ytPlShareTitle">
+      <div class="yt-modal">
+        <div class="yt-modal-head">
+          <h3 id="ytPlShareTitle" class="yt-modal-title">Partager la playlist</h3>
+          <button id="ytPlShareClose" class="yt-icon-btn" type="button" aria-label="Fermer">✕</button>
+        </div>
+        <div id="ytPlShareList" class="yt-pl-modal-list"></div>
+        <div class="yt-modal-actions">
+          <button id="ytPlShareSave" class="yt-btn yt-btn-primary" type="button">Enregistrer</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Visionneuse Photo (Lightbox) -->
+    <div id="ytLightbox" class="yt-lightbox hidden" role="dialog" aria-modal="true" aria-label="Visionneuse photo">
+      <div class="yt-lb-top">
+        <div class="yt-lb-title-wrap">
+          <div id="ytLbTitle" class="yt-lb-title"></div>
+          <div id="ytLbMeta" class="yt-lb-meta"></div>
+        </div>
+        <div class="yt-lb-actions">
+          <button id="ytLbZoom" class="yt-icon-btn" type="button" title="Zoom">🔍</button>
+          <button id="ytLbFav" class="yt-icon-btn" type="button" title="Favori">☆</button>
+          <button id="ytLbPlaylist" class="yt-icon-btn" type="button" title="Ajouter à une playlist">📋</button>
+          <button id="ytLbTag" class="yt-icon-btn" type="button" title="Ajouter un tag">#</button>
+          <button id="ytLbShare" class="yt-icon-btn" type="button" title="Partager">👥</button>
+          <a id="ytLbDl" class="yt-icon-btn" href="#" download title="Télécharger">⬇</a>
+          <button id="ytLbDelete" class="yt-icon-btn" type="button" title="Supprimer">🗑</button>
+          <button id="ytLbClose" class="yt-icon-btn" type="button" title="Fermer">✕</button>
+        </div>
+      </div>
+      <div class="yt-lb-stage">
+        <button id="ytLbPrev" class="yt-lb-nav yt-lb-prev" type="button" aria-label="Photo précédente">‹</button>
+        <img id="ytLbImg" class="yt-lb-img" alt="" />
+        <button id="ytLbNext" class="yt-lb-nav yt-lb-next" type="button" aria-label="Photo suivante">›</button>
+      </div>
+    </div>
+
+    <!-- Mini-lecteur audio persistant -->
+    <div id="ytAudioBar" class="yt-audio-bar hidden" role="region" aria-label="Lecteur audio">
+      <audio id="ytAudioEl" preload="metadata"></audio>
+      <div class="yt-ab-left">
+        <div class="yt-ab-art" id="ytAbArt">🎵</div>
+        <div class="yt-ab-info">
+          <div id="ytAbTitle" class="yt-ab-title">Aucun titre</div>
+          <div id="ytAbSub" class="yt-ab-sub">Musique</div>
+        </div>
+      </div>
+      <div class="yt-ab-center">
+        <div class="yt-ab-controls">
+          <button id="ytAbShuffle" class="yt-icon-btn yt-ab-btn" type="button" title="Aléatoire" aria-pressed="false">🔀</button>
+          <button id="ytAbPrev" class="yt-icon-btn yt-ab-btn" type="button" title="Précédent">⏮</button>
+          <button id="ytAbPlay" class="yt-ab-play" type="button" title="Lecture / Pause">▶</button>
+          <button id="ytAbNext" class="yt-icon-btn yt-ab-btn" type="button" title="Suivant">⏭</button>
+          <button id="ytAbLoop" class="yt-icon-btn yt-ab-btn" type="button" title="Répéter" aria-pressed="false">🔁</button>
+        </div>
+        <div class="yt-ab-seek-row">
+          <span id="ytAbCur" class="yt-ab-time">0:00</span>
+          <input id="ytAbSeek" class="yt-ab-seek" type="range" min="0" max="100" value="0" step="0.1" aria-label="Position" />
+          <span id="ytAbDur" class="yt-ab-time">0:00</span>
+        </div>
+      </div>
+      <div class="yt-ab-right">
+        <a id="ytAbDl" class="yt-icon-btn yt-ab-btn" href="#" download title="Télécharger">⬇</a>
+        <button id="ytAbClose" class="yt-icon-btn yt-ab-btn" type="button" title="Fermer">✕</button>
+      </div>
     </div>
 
     <nav class="yt-bottom-nav" aria-label="Navigation mobile">

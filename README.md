@@ -4,12 +4,19 @@ Site de téléchargement vidéo (**MP4**) basé sur [yt-dlp](https://github.com/
 
 - ⚡ **Sans base de données** — l'état des téléchargements vit en mémoire, les
   fichiers transitent par un dossier temporaire et sont supprimés après envoi.
-- 📺 **Bibliothèque « Tube »** — les vidéos téléchargées sont rangées dans une
-  interface sombre unifiée façon YouTube (`/tube`) : lecteur vidéo personnalisé
-  compatible mobile (gestes double-tap `±10s`, appui long `2×`, verrouillage d’écran,
-  minuteur, aperçu storyboard, sous-titres `.vtt`/`.srt`), favoris, tags/collections,
-  extraction **MP3** & découpe **Clip**, sélection multiple, import local
-  (`.mp4`, `.mkv`, `.webm`, `.mov`…).
+- 📺 **Bibliothèque « Tube » multi-médias** — les **vidéos**, **musiques**
+  (`music/`) et **photos** (`photos/`) s'organisent automatiquement sur disque
+  et dans l'interface sombre façon YouTube (`/tube`) : classement automatique
+  (`✨ Auto-trier` par catégorie, source, mois et tags suggérés), tri avancé
+  (date, titre, durée, taille), regroupement (type, catégorie, mois, source),
+  **playlists** (lecture enchaînée, réorganisation, partage inter-profils),
+  visionneuse photo (**Lightbox**), mini-lecteur **audio** persistant, lecteur
+  vidéo personnalisé compatible mobile (double-tap `±10s`, appui long `2×`,
+  verrouillage d'écran, minuteur, aperçu storyboard, sous-titres `.vtt`/`.srt`),
+  favoris, tags/collections, extraction **MP3**, découpe **Clip**, sélection
+  multiple et import multi-fichiers par glisser-déposer (`.mp4`, `.mkv`, `.webm`,
+  `.mov`, `.mp3`, `.m4a`, `.ogg`, `.opus`, `.wav`, `.flac`, `.jpg`, `.jpeg`,
+  `.png`, `.webp`, `.gif`).
 - 👥 **Profils & Partage** — vidéothèques séparées par profil, mot de passe
   optionnel par profil et partage ciblé de vidéos entre profils.
 - 📲 **PWA installable en un clic** sur mobile (« Ajouter à l'écran d'accueil »,

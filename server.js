@@ -20,6 +20,17 @@ const os = require('os');
 const path = require('path');
 const auth = require('./lib/auth');
 const { createProfileStore } = require('./lib/profiles');
+const { createPlaylistStore } = require('./lib/playlists');
+const {
+  VIDEO_EXTS,
+  AUDIO_EXTS,
+  PHOTO_EXTS,
+  detectMediaType,
+  mimeForExt,
+  detectSourceSite,
+  monthKey,
+  autoClassify,
+} = require('./lib/media-organizer');
 const browser = require('./lib/browser');
 const hdBrowser = require('./lib/hd-browser');
 const { browserStatePath } = require('./lib/browser-utils');
@@ -103,6 +114,7 @@ const queue = [];
 fs.mkdirSync(TMP_DIR, { recursive: true });
 if (TUBE_ENABLED) fs.mkdirSync(MEDIA_DIR, { recursive: true });
 const profileStore = createProfileStore(MEDIA_DIR, process.env.AUTH_SECRET || '');
+const playlistStore = createPlaylistStore(MEDIA_DIR);
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -508,7 +520,7 @@ async function startDownload(job, { skipSubtitles = false } = {}) {
         const imgRe = /\.(jpg|jpeg|png|webp)$/i;
         const sideRe = /\.(jpg|jpeg|png|webp|vtt|srt)$/i;
         const imgFile = allFiles.find((f) => imgRe.test(f));
-        if (imgFile && !isAudio) job.localThumbPath = path.join(jobDir, imgFile);
+        if (imgFile) job.localThumbPath = path.join(jobDir, imgFile);
         if (!isAudio) {
           for (const f of allFiles) {
             if (!/\.vtt$/i.test(f)) continue;
@@ -554,9 +566,9 @@ async function startDownload(job, { skipSubtitles = false } = {}) {
         job.fileName = chosen;
         job.percent = 100;
         job.phase = 'postprocess';
-        // Bibliothèque « Tube » : on copie la vidéo dans MEDIA_DIR avant de
+        // Bibliothèque « Tube » : on copie le média (vidéo ou audio) dans MEDIA_DIR avant de
         // passer à `done`, afin que `videoId` soit prêt dès la notification SSE.
-        if (TUBE_ENABLED && !isAudio) job.videoId = await addToLibrary(job);
+        if (TUBE_ENABLED) job.videoId = await addToLibrary(job);
         job.status = 'done';
         job.readyAt = Date.now();
       } catch (e) {
@@ -602,13 +614,17 @@ function safeName(name) {
   return cleaned || 'video.mp4';
 }
 
-async function uniqueDest(base) {
-  let dest = path.join(MEDIA_DIR, base);
+async function uniqueDest(base, subDir = '') {
+  const dir = subDir ? path.join(MEDIA_DIR, subDir) : MEDIA_DIR;
+  if (subDir) await fsp.mkdir(dir, { recursive: true });
+  const ext = path.extname(base);
+  const stem = ext ? base.slice(0, -ext.length) : base;
+  let dest = path.join(dir, base);
   let n = 1;
   while (true) {
     try {
       await fsp.access(dest);
-      dest = path.join(MEDIA_DIR, `${base.replace(/\.mp4$/i, '')} (${n++}).mp4`);
+      dest = path.join(dir, `${stem} (${n++})${ext}`);
     } catch {
       return dest; // libre
     }
@@ -663,9 +679,10 @@ function sanitizeSharedWith(raw, ownerId = 'default') {
 
 async function removeVideoFiles(v) {
   if (!v) return;
+  playlistStore.removeItemFromAll(v.id);
   const files = [
     v.filePath,
-    v.thumb && path.join(MEDIA_DIR, v.thumb),
+    v.thumb && v.mediaType !== 'photo' && path.join(MEDIA_DIR, v.thumb),
     metaPathFor(v.id),
     storyPathFor(v.id),
     storyMetaPathFor(v.id),
@@ -680,6 +697,11 @@ async function saveVideoMeta(v) {
       id: v.id,
       title: v.title,
       fileName: v.fileName,
+      subDir: v.subDir || '',
+      mediaType: v.mediaType || 'video',
+      category: v.category || '',
+      sourceSite: v.sourceSite || 'local',
+      month: v.month || monthKey(v.addedAt),
       thumb: v.thumb,
       duration: v.duration,
       size: v.size || 0,
@@ -768,19 +790,31 @@ async function enforceMediaQuota(protectedId) {
   }
 }
 
-/** Copie la vidéo finie dans MEDIA_DIR (+ miniature) et l'enregistre dans library. */
+/** Copie le média fini dans MEDIA_DIR (racine=vidéo, music/=audio, photos/=photo) et l'enregistre dans library. */
 async function addToLibrary(job) {
   try {
-    const dest = await uniqueDest(safeName(job.fileName || `${job.id}.mp4`));
+    const rawName = safeName(job.fileName || `${job.id}.${job.quality === 'audio' ? 'mp3' : 'mp4'}`);
+    const detected = detectMediaType(rawName);
+    const mediaType = job.quality === 'audio' ? 'audio' : (detected || 'video');
+    const subDir = mediaType === 'audio' ? 'music' : mediaType === 'photo' ? 'photos' : '';
+    const dest = await uniqueDest(rawName, subDir);
     await fsp.copyFile(job.filePath, dest);
     const stat = await fsp.stat(dest);
     const fileName = path.basename(dest);
-    const id = videoIdFor(fileName);
+    const id = videoIdFor(subDir ? `${subDir}/${fileName}` : fileName);
     const ownerId = profileStore.has(job.ownerId) ? job.ownerId : 'default';
+    const addedAt = Date.now();
+    const sourceSite = detectSourceSite(job.url);
+    const title = job.title || fileName.replace(/\.[^.]+$/, '').replace(/_/g, ' ');
     const video = {
       id,
-      title: job.title || (job.fileName || 'Vidéo').replace(/\.mp4$/i, '').replace(/_/g, ' '),
+      title,
       fileName,
+      subDir,
+      mediaType,
+      category: '',
+      sourceSite,
+      month: monthKey(addedAt),
       filePath: dest,
       thumb: null,
       duration: null,
@@ -790,7 +824,7 @@ async function addToLibrary(job) {
       subs: [],
       ownerId,
       sharedWith: [],
-      addedAt: Date.now(),
+      addedAt,
     };
     if (Array.isArray(job.localSubs) && job.localSubs.length) {
       const seenLangs = new Set();
@@ -806,40 +840,53 @@ async function addToLibrary(job) {
         }
       }
     }
-    if (job.localThumbPath) {
-      try {
-        let ext = path.extname(job.localThumbPath).toLowerCase();
-        if (ext === '.jpeg' || !ext) ext = '.jpg';
-        const thumbName = `${video.id}${ext}`;
-        await fsp.copyFile(job.localThumbPath, path.join(MEDIA_DIR, thumbName));
-        video.thumb = thumbName;
-      } catch {
-        /* miniature facultative */
-      }
-    } else if (!job.proxy && isValidUrl(job.thumbUrl)) {
-      const thumbName = `${video.id}.jpg`;
-      try {
-        const r = await fetch(job.thumbUrl, { signal: AbortSignal.timeout(15000) });
-        if (r.ok) {
-          const buf = Buffer.from(await r.arrayBuffer());
-          if (buf.length > 100) {
-            await fsp.writeFile(path.join(MEDIA_DIR, thumbName), buf);
-            video.thumb = thumbName;
-          }
+    if (mediaType !== 'photo') {
+      if (job.localThumbPath) {
+        try {
+          let ext = path.extname(job.localThumbPath).toLowerCase();
+          if (ext === '.jpeg' || !ext) ext = '.jpg';
+          const thumbName = `${video.id}${ext}`;
+          await fsp.copyFile(job.localThumbPath, path.join(MEDIA_DIR, thumbName));
+          video.thumb = thumbName;
+        } catch {
+          /* miniature facultative */
         }
-      } catch {
-        /* miniature facultative */
+      } else if (!job.proxy && isValidUrl(job.thumbUrl)) {
+        const thumbName = `${video.id}.jpg`;
+        try {
+          const r = await fetch(job.thumbUrl, { signal: AbortSignal.timeout(15000) });
+          if (r.ok) {
+            const buf = Buffer.from(await r.arrayBuffer());
+            if (buf.length > 100) {
+              await fsp.writeFile(path.join(MEDIA_DIR, thumbName), buf);
+              video.thumb = thumbName;
+            }
+          }
+        } catch {
+          /* miniature facultative */
+        }
+      }
+      if (HAS_FFPROBE) {
+        video.duration = await probeMediaDuration(dest);
+      }
+      if (mediaType === 'video' && !video.thumb && HAS_FFMPEG) {
+        const thumbName = `${video.id}.jpg`;
+        const seek = video.duration && video.duration < 4 ? 0 : 2;
+        if (await generateThumbWithFfmpeg(dest, path.join(MEDIA_DIR, thumbName), seek)) {
+          video.thumb = thumbName;
+        }
       }
     }
-    if (HAS_FFPROBE) {
-      video.duration = await probeMediaDuration(dest);
-    }
-    if (!video.thumb && HAS_FFMPEG) {
-      const thumbName = `${video.id}.jpg`;
-      const seek = video.duration && video.duration < 4 ? 0 : 2;
-      if (await generateThumbWithFfmpeg(dest, path.join(MEDIA_DIR, thumbName), seek)) {
-        video.thumb = thumbName;
-      }
+    const cls = autoClassify({
+      title: video.title,
+      mediaType: video.mediaType,
+      duration: video.duration,
+      sourceSite: video.sourceSite,
+      fileName: video.fileName,
+    });
+    video.category = cls.category;
+    if (cls.suggestedTags && cls.suggestedTags.length) {
+      video.tags = sanitizeTags([...video.tags, ...cls.suggestedTags]);
     }
     library.set(video.id, video);
     await saveVideoMeta(video);
@@ -867,85 +914,120 @@ async function saveThumbFromBase64(id, dataUrl) {
   return thumbName;
 }
 
-// Recharge l'index au démarrage (fichiers *.mp4 + sidecars <id>.json + miniatures).
+// Recharge l'index au démarrage (vidéos racine, music/, photos/ + sidecars <id>.json + miniatures).
 if (TUBE_ENABLED) {
   try {
-    const files = fs.readdirSync(MEDIA_DIR);
-    const fileSet = new Set(files);
-    for (const f of files.filter((x) => x.toLowerCase().endsWith('.mp4'))) {
-      const id = videoIdFor(f);
-      const fullPath = path.join(MEDIA_DIR, f);
-      let meta = {};
-      if (fileSet.has(`${id}.json`)) {
-        try {
-          meta = JSON.parse(fs.readFileSync(metaPathFor(id), 'utf8')) || {};
-        } catch {
-          meta = {};
-        }
+    const rootFiles = fs.readdirSync(MEDIA_DIR);
+    const rootFileSet = new Set(rootFiles);
+    const scanSources = [
+      { subDir: '', dir: MEDIA_DIR, exts: VIDEO_EXTS, mediaType: 'video' },
+      { subDir: 'music', dir: path.join(MEDIA_DIR, 'music'), exts: AUDIO_EXTS, mediaType: 'audio' },
+      { subDir: 'photos', dir: path.join(MEDIA_DIR, 'photos'), exts: PHOTO_EXTS, mediaType: 'photo' },
+    ];
+    for (const src of scanSources) {
+      let entries = [];
+      try {
+        entries = fs.readdirSync(src.dir);
+      } catch {
+        continue;
       }
-      let thumb = null;
-      if (meta.thumb && fileSet.has(meta.thumb)) {
-        thumb = meta.thumb;
-      } else {
-        for (const ext of ['jpg', 'png', 'webp']) {
-          const cand = `${id}.${ext}`;
-          if (fileSet.has(cand)) {
-            thumb = cand;
-            break;
+      for (const f of entries) {
+        const ext = path.extname(f).toLowerCase();
+        if (!src.exts.has(ext)) continue;
+        const fullPath = path.join(src.dir, f);
+        try {
+          if (!fs.statSync(fullPath).isFile()) continue;
+        } catch {
+          continue;
+        }
+        const id = videoIdFor(src.subDir ? `${src.subDir}/${f}` : f);
+        let meta = {};
+        if (rootFileSet.has(`${id}.json`)) {
+          try {
+            meta = JSON.parse(fs.readFileSync(metaPathFor(id), 'utf8')) || {};
+          } catch {
+            meta = {};
           }
         }
-      }
-      let addedAt = Number(meta.addedAt);
-      let fileSize = Number(meta.size);
-      if (!Number.isFinite(addedAt) || addedAt <= 0 || !Number.isFinite(fileSize) || fileSize <= 0) {
-        try {
-          const st = fs.statSync(fullPath);
-          if (!Number.isFinite(addedAt) || addedAt <= 0) addedAt = Math.round(st.mtimeMs);
-          if (!Number.isFinite(fileSize) || fileSize <= 0) fileSize = st.size;
-        } catch {
-          if (!Number.isFinite(addedAt) || addedAt <= 0) addedAt = Date.now();
-          if (!Number.isFinite(fileSize) || fileSize < 0) fileSize = 0;
-        }
-      }
-      const duration = Number.isFinite(meta.duration) && meta.duration > 0 ? meta.duration : null;
-      const subs = [];
-      const seenSubFiles = new Set();
-      if (Array.isArray(meta.subs)) {
-        for (const s of meta.subs) {
-          if (s && s.lang && s.file && fileSet.has(s.file) && !seenSubFiles.has(s.file)) {
-            seenSubFiles.add(s.file);
-            subs.push({ lang: String(s.lang), label: String(s.label || s.lang.toUpperCase()), file: String(s.file) });
+        let thumb = null;
+        if (src.mediaType !== 'photo') {
+          if (meta.thumb && rootFileSet.has(meta.thumb)) {
+            thumb = meta.thumb;
+          } else {
+            for (const tExt of ['jpg', 'png', 'webp']) {
+              const cand = `${id}.${tExt}`;
+              if (rootFileSet.has(cand)) {
+                thumb = cand;
+                break;
+              }
+            }
           }
         }
+        let addedAt = Number(meta.addedAt);
+        let fileSize = Number(meta.size);
+        if (!Number.isFinite(addedAt) || addedAt <= 0 || !Number.isFinite(fileSize) || fileSize <= 0) {
+          try {
+            const st = fs.statSync(fullPath);
+            if (!Number.isFinite(addedAt) || addedAt <= 0) addedAt = Math.round(st.mtimeMs);
+            if (!Number.isFinite(fileSize) || fileSize <= 0) fileSize = st.size;
+          } catch {
+            if (!Number.isFinite(addedAt) || addedAt <= 0) addedAt = Date.now();
+            if (!Number.isFinite(fileSize) || fileSize < 0) fileSize = 0;
+          }
+        }
+        const duration = Number.isFinite(meta.duration) && meta.duration > 0 ? meta.duration : null;
+        const subs = [];
+        const seenSubFiles = new Set();
+        if (Array.isArray(meta.subs)) {
+          for (const s of meta.subs) {
+            if (s && s.lang && s.file && rootFileSet.has(s.file) && !seenSubFiles.has(s.file)) {
+              seenSubFiles.add(s.file);
+              subs.push({ lang: String(s.lang), label: String(s.label || s.lang.toUpperCase()), file: String(s.file) });
+            }
+          }
+        }
+        const subPrefix = `${id}.`;
+        for (const fn of rootFiles) {
+          if (!fn.startsWith(subPrefix) || !fn.toLowerCase().endsWith('.vtt') || seenSubFiles.has(fn)) continue;
+          const lang = fn.slice(subPrefix.length, -4).toLowerCase();
+          if (!lang) continue;
+          seenSubFiles.add(fn);
+          subs.push({ lang, label: lang.toUpperCase(), file: fn });
+        }
+        const ownerId =
+          typeof meta.ownerId === 'string' && profileStore.has(meta.ownerId) ? meta.ownerId : 'default';
+        const title = meta.title || f.replace(/\.[^.]+$/, '').replace(/_/g, ' ');
+        const mediaType = ['video', 'audio', 'photo'].includes(meta.mediaType) ? meta.mediaType : src.mediaType;
+        const sourceSite = typeof meta.sourceSite === 'string' && meta.sourceSite ? meta.sourceSite : 'local';
+        const month = typeof meta.month === 'string' && meta.month ? meta.month : monthKey(addedAt);
+        const category =
+          typeof meta.category === 'string' && meta.category
+            ? meta.category
+            : autoClassify({ title, mediaType, duration, sourceSite, fileName: f }).category;
+        const item = {
+          id,
+          title,
+          fileName: f,
+          subDir: src.subDir,
+          mediaType,
+          category,
+          sourceSite,
+          month,
+          filePath: fullPath,
+          thumb,
+          duration,
+          size: fileSize,
+          favorite: !!meta.favorite,
+          tags: sanitizeTags(meta.tags),
+          subs,
+          ownerId,
+          sharedWith: sanitizeSharedWith(meta.sharedWith, ownerId),
+          addedAt,
+        };
+        library.set(id, item);
       }
-      const subPrefix = `${id}.`;
-      for (const fn of files) {
-        if (!fn.startsWith(subPrefix) || !fn.toLowerCase().endsWith('.vtt') || seenSubFiles.has(fn)) continue;
-        const lang = fn.slice(subPrefix.length, -4).toLowerCase();
-        if (!lang) continue;
-        seenSubFiles.add(fn);
-        subs.push({ lang, label: lang.toUpperCase(), file: fn });
-      }
-      const ownerId =
-        typeof meta.ownerId === 'string' && profileStore.has(meta.ownerId) ? meta.ownerId : 'default';
-      const video = {
-        id,
-        title: meta.title || f.replace(/\.mp4$/i, '').replace(/_/g, ' '),
-        fileName: f,
-        filePath: fullPath,
-        thumb,
-        duration,
-        size: fileSize,
-        favorite: !!meta.favorite,
-        tags: sanitizeTags(meta.tags),
-        subs,
-        ownerId,
-        sharedWith: sanitizeSharedWith(meta.sharedWith, ownerId),
-        addedAt,
-      };
-      library.set(id, video);
     }
-    if (library.size) console.log(`Bibliothèque Tube : ${library.size} vidéo(s) rechargée(s).`);
+    if (library.size) console.log(`Bibliothèque Tube : ${library.size} média(s) rechargé(s).`);
   } catch {
     /* dossier vide ou illisible */
   }
@@ -964,11 +1046,12 @@ if (TUBE_ENABLED) {
   }
 
   // Purge des miniatures, sous-titres et métadonnées orphelins dont l'id n'existe plus.
+  const IGNORE_MEDIA_ENTRIES = new Set(['profiles.json', 'playlists.json', 'photos', 'music', 'browser-sessions']);
   setInterval(async () => {
     try {
       const files = await fsp.readdir(MEDIA_DIR);
       for (const f of files) {
-        if (f === 'profiles.json') continue;
+        if (IGNORE_MEDIA_ENTRIES.has(f)) continue;
         const m = /^([0-9a-f]{18})(?:\.[a-z0-9_-]+)?\.(jpg|jpeg|png|webp|json|vtt)$/i.exec(f);
         if (m && !library.has(m[1])) {
           await fsp.rm(path.join(MEDIA_DIR, f), { force: true }).catch(() => {});
@@ -1531,6 +1614,12 @@ function canViewVideo(v, profileId) {
   return Array.isArray(v.sharedWith) && v.sharedWith.includes(profileId);
 }
 
+function canReadMedia(v, profileId) {
+  if (canViewVideo(v, profileId)) return true;
+  if (!v || !profileId) return false;
+  return playlistStore.hasSharedAccess(v.id, profileId);
+}
+
 app.get('/api/profiles', (req, res) => {
   const st = profileStore.resolveFromRequest(req);
   const ownedCounts = new Map();
@@ -1616,11 +1705,12 @@ app.delete('/api/profiles/:id', async (req, res) => {
     else profileStore.clearCookie(res, req);
   }
   await fsp.rm(browserStatePath(MEDIA_DIR, id), { force: true }).catch(() => {});
+  playlistStore.onProfileDeleted(id, { deleteOwned: deleteVideos });
   res.json({ ok: true });
 });
 
 // --- Bibliothèque « Tube » (façon YouTube) --------------------------------------
-const ALLOWED_UPLOAD_EXTS = new Set(['.mp4', '.mkv', '.webm', '.mov', '.m4v', '.avi', '.ts', '.flv']);
+const ALLOWED_UPLOAD_EXTS = new Set([...VIDEO_EXTS, ...AUDIO_EXTS, ...PHOTO_EXTS]);
 const storyboardLocks = new Map();
 
 function convertSrtToVtt(raw) {
@@ -1634,10 +1724,17 @@ function libraryEntry(v, viewerId = 'default') {
   const ownerId = v.ownerId || 'default';
   const owner = profileStore.get(ownerId) || profileStore.get('default');
   const isOwner = ownerId === viewerId;
+  const mediaType = ['video', 'audio', 'photo'].includes(v.mediaType) ? v.mediaType : 'video';
+  const fallbackCat = mediaType === 'photo' ? 'Photos' : mediaType === 'audio' ? 'Musique' : 'Vidéos';
   return {
     id: v.id,
     title: v.title,
-    thumb: v.thumb ? `/api/tube/thumb/${v.id}` : null,
+    mediaType,
+    category: v.category || fallbackCat,
+    sourceSite: v.sourceSite || 'local',
+    month: v.month || monthKey(v.addedAt),
+    fileUrl: `/api/tube/stream/${v.id}`,
+    thumb: mediaType === 'photo' || v.thumb ? `/api/tube/thumb/${v.id}` : null,
     duration: v.duration || null,
     size: v.size || 0,
     favorite: !!v.favorite,
@@ -1683,7 +1780,7 @@ app.get('/api/tube/sub/:id/:lang', (req, res) => {
   const prof = requireProfile(req, res);
   if (!prof) return;
   const v = library.get(req.params.id);
-  if (!v || !canViewVideo(v, prof.id) || !Array.isArray(v.subs)) return res.status(404).end();
+  if (!v || !canReadMedia(v, prof.id) || !Array.isArray(v.subs)) return res.status(404).end();
   const lang = String(req.params.lang || '').toLowerCase();
   const sub = v.subs.find((s) => s.lang.toLowerCase() === lang);
   if (!sub || !sub.file) return res.status(404).end();
@@ -1722,6 +1819,7 @@ app.get('/api/tube/mp3/:id', async (req, res) => {
   if (!prof) return;
   const v = library.get(req.params.id);
   if (!v || !canViewVideo(v, prof.id)) return res.status(404).json({ error: 'Vidéo introuvable.' });
+  if (v.mediaType === 'photo') return res.status(400).json({ error: 'Extraction MP3 impossible pour une photo.' });
   if (!HAS_FFMPEG) {
     return res.status(503).json({ error: 'ffmpeg requis sur le serveur pour extraire le MP3.' });
   }
@@ -1746,6 +1844,9 @@ app.get('/api/tube/clip/:id', async (req, res) => {
   if (!prof) return;
   const v = library.get(req.params.id);
   if (!v || !canViewVideo(v, prof.id)) return res.status(404).json({ error: 'Vidéo introuvable.' });
+  if (v.mediaType === 'photo' || v.mediaType === 'audio') {
+    return res.status(400).json({ error: 'Découpe vidéo indisponible pour ce type de média.' });
+  }
   if (!HAS_FFMPEG) {
     return res.status(503).json({ error: 'ffmpeg requis sur le serveur pour découper un extrait.' });
   }
@@ -1828,7 +1929,7 @@ app.get('/api/tube/storyboard/:id', async (req, res) => {
   if (!prof) return;
   const v = library.get(req.params.id);
   if (!v || !canViewVideo(v, prof.id)) return res.status(404).json({ error: 'Vidéo introuvable.' });
-  if (!HAS_FFMPEG) return res.status(204).end();
+  if (v.mediaType === 'photo' || v.mediaType === 'audio' || !HAS_FFMPEG) return res.status(204).end();
   const info = await ensureStoryboard(v).catch(() => null);
   if (!info) return res.status(204).end();
   res.json(info);
@@ -1851,10 +1952,13 @@ app.get('/api/tube/thumb/:id', (req, res) => {
   const prof = requireProfile(req, res);
   if (!prof) return;
   const v = library.get(req.params.id);
-  if (!v || !canViewVideo(v, prof.id) || !v.thumb) return res.status(404).end();
-  const ext = path.extname(v.thumb).toLowerCase();
-  const type = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
-  res.set({ 'Content-Type': type, 'Cache-Control': 'private, max-age=86400' });
+  if (!v || !canReadMedia(v, prof.id)) return res.status(404).end();
+  if (v.mediaType === 'photo') {
+    res.set({ 'Content-Type': mimeForExt(v.filePath), 'Cache-Control': 'private, max-age=86400' });
+    return res.sendFile(v.filePath);
+  }
+  if (!v.thumb) return res.status(404).end();
+  res.set({ 'Content-Type': mimeForExt(v.thumb), 'Cache-Control': 'private, max-age=86400' });
   res.sendFile(path.join(MEDIA_DIR, v.thumb));
 });
 
@@ -1889,13 +1993,62 @@ app.post('/api/tube/duration/:id', express.json({ limit: '1kb' }), (req, res) =>
   res.json({ ok: true });
 });
 
-// Actions groupées sur plusieurs vidéos (suppression, tag, partage).
+// Auto-organisation (catégorie, mois, source et tags suggérés) sur les médias du profil.
+app.post('/api/tube/auto-organize', async (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const onlyMissing = !!(req.body && req.body.onlyMissing);
+  let updated = 0;
+  const categories = {};
+  for (const v of library.values()) {
+    if (v.ownerId !== prof.id) continue;
+    const cls = autoClassify({
+      title: v.title,
+      mediaType: v.mediaType || 'video',
+      duration: v.duration,
+      sourceSite: v.sourceSite || 'local',
+      fileName: v.fileName,
+    });
+    const nextMonth = v.month || monthKey(v.addedAt);
+    const nextSource = v.sourceSite || 'local';
+    let changed = false;
+    if ((!onlyMissing || !v.category) && v.category !== cls.category) {
+      v.category = cls.category;
+      changed = true;
+    }
+    if (v.month !== nextMonth) {
+      v.month = nextMonth;
+      changed = true;
+    }
+    if (v.sourceSite !== nextSource) {
+      v.sourceSite = nextSource;
+      changed = true;
+    }
+    if (cls.suggestedTags && cls.suggestedTags.length) {
+      const merged = sanitizeTags([...(v.tags || []), ...cls.suggestedTags]);
+      if (merged.length !== (v.tags || []).length) {
+        v.tags = merged;
+        changed = true;
+      }
+    }
+    const catKey = v.category || cls.category;
+    categories[catKey] = (categories[catKey] || 0) + 1;
+    if (changed) {
+      await saveVideoMeta(v);
+      updated++;
+    }
+  }
+  res.json({ ok: true, updated, categories });
+});
+
+// Actions groupées sur plusieurs médias (suppression, tag, partage, ajout playlist).
 app.post('/api/tube/bulk', async (req, res) => {
   if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
   const prof = requireProfile(req, res);
   if (!prof) return;
-  const { action, ids, tag, profileIds } = req.body || {};
-  if (!Array.isArray(ids) || !['delete', 'tag', 'share'].includes(action)) {
+  const { action, ids, tag, profileIds, playlistId } = req.body || {};
+  if (!Array.isArray(ids) || !['delete', 'tag', 'share', 'playlist'].includes(action)) {
     return res.status(400).json({ error: 'Action groupée invalide.' });
   }
   const cleanTags = action === 'tag' ? sanitizeTags([tag]) : [];
@@ -1903,6 +2056,20 @@ app.post('/api/tube/bulk', async (req, res) => {
     return res.status(400).json({ error: 'Tag invalide.' });
   }
   const uniqueIds = [...new Set(ids.map((x) => String(x || '')).filter(Boolean))].slice(0, 200);
+  if (action === 'playlist') {
+    if (!playlistId) return res.status(400).json({ error: 'Playlist manquante.' });
+    const viewable = uniqueIds.filter((vid) => {
+      const v = library.get(vid);
+      return v && canViewVideo(v, prof.id);
+    });
+    const skipped = uniqueIds.length - viewable.length;
+    try {
+      const playlist = playlistStore.update(String(playlistId), { addIds: viewable }, { profileId: prof.id });
+      return res.json({ ok: true, affected: viewable.length, skipped, playlist });
+    } catch (e) {
+      return res.status(e.status || 400).json({ error: e.message });
+    }
+  }
   let affected = 0;
   let skipped = 0;
   for (const vid of uniqueIds) {
@@ -1941,7 +2108,7 @@ app.post('/api/tube/bulk', async (req, res) => {
   res.json({ ok: true, affected, skipped });
 });
 
-// Import direct d'un fichier vidéo local (.mp4 ou autre format via ffmpeg) dans Tube.
+// Import direct d'un média local (vidéo, audio → music/, photo → photos/) dans Tube.
 app.post('/api/tube/upload', async (req, res) => {
   if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
   const prof = requireProfile(req, res);
@@ -1974,17 +2141,22 @@ app.post('/api/tube/upload', async (req, res) => {
     req.resume();
     return res.status(415).json({ error: `Format non pris en charge (${parsedExt}).` });
   }
-  const needsConvert = !!parsedExt && parsedExt !== '.mp4';
+  const mediaType = detectMediaType(cleaned) || 'video';
+  const subDir = mediaType === 'audio' ? 'music' : mediaType === 'photo' ? 'photos' : '';
+  const needsConvert = mediaType === 'video' && !!parsedExt && parsedExt !== '.mp4';
   if (needsConvert && !HAS_FFMPEG) {
     req.resume();
     return res.status(415).json({
-      error: 'ffmpeg requis sur le serveur pour importer ce format (seul MP4 est supporté sans ffmpeg).',
+      error: 'ffmpeg requis sur le serveur pour importer ce format vidéo (seul MP4 est supporté sans ffmpeg).',
     });
   }
-  const mp4Base = needsConvert || !parsedExt ? `${cleaned.replace(/\.[^.]+$/, '')}.mp4` : cleaned;
+  const targetBase =
+    mediaType === 'video' && (needsConvert || !parsedExt)
+      ? `${cleaned.replace(/\.[^.]+$/, '')}.mp4`
+      : cleaned;
   let dest;
   try {
-    dest = await uniqueDest(mp4Base);
+    dest = await uniqueDest(targetBase, subDir);
   } catch (e) {
     req.resume();
     return res.status(500).json({ error: 'Impossible de préparer le fichier.' });
@@ -2062,11 +2234,18 @@ app.post('/api/tube/upload', async (req, res) => {
       }
     }
     const fileName = path.basename(dest);
-    const id = videoIdFor(fileName);
+    const id = videoIdFor(subDir ? `${subDir}/${fileName}` : fileName);
+    const addedAt = Date.now();
+    const title = fileName.replace(/\.[^.]+$/, '').replace(/_/g, ' ');
     const video = {
       id,
-      title: fileName.replace(/\.mp4$/i, '').replace(/_/g, ' '),
+      title,
       fileName,
+      subDir,
+      mediaType,
+      category: '',
+      sourceSite: 'local',
+      month: monthKey(addedAt),
       filePath: dest,
       thumb: null,
       duration: null,
@@ -2076,15 +2255,28 @@ app.post('/api/tube/upload', async (req, res) => {
       subs: [],
       ownerId: uploadOwnerId,
       sharedWith: [],
-      addedAt: Date.now(),
+      addedAt,
     };
-    if (HAS_FFPROBE) video.duration = await probeMediaDuration(dest);
-    if (HAS_FFMPEG) {
+    if (mediaType !== 'photo' && HAS_FFPROBE) {
+      video.duration = await probeMediaDuration(dest);
+    }
+    if (mediaType === 'video' && HAS_FFMPEG) {
       const thumbName = `${id}.jpg`;
       const seek = video.duration && video.duration < 4 ? 0 : 2;
       if (await generateThumbWithFfmpeg(dest, path.join(MEDIA_DIR, thumbName), seek)) {
         video.thumb = thumbName;
       }
+    }
+    const cls = autoClassify({
+      title: video.title,
+      mediaType: video.mediaType,
+      duration: video.duration,
+      sourceSite: video.sourceSite,
+      fileName: video.fileName,
+    });
+    video.category = cls.category;
+    if (!uploadTags.length && cls.suggestedTags && cls.suggestedTags.length) {
+      video.tags = sanitizeTags(cls.suggestedTags);
     }
     library.set(video.id, video);
     await saveVideoMeta(video);
@@ -2125,7 +2317,8 @@ app.patch('/api/tube/:id', async (req, res) => {
   const hasTitle = typeof body.title === 'string';
   const hasFav = typeof body.favorite === 'boolean';
   const hasTags = Array.isArray(body.tags);
-  if (!hasTitle && !hasFav && !hasTags) {
+  const hasCategory = typeof body.category === 'string';
+  if (!hasTitle && !hasFav && !hasTags && !hasCategory) {
     return res.status(400).json({ error: 'Modification invalide.' });
   }
   if (hasTitle) {
@@ -2138,6 +2331,9 @@ app.patch('/api/tube/:id', async (req, res) => {
   }
   if (hasTags) {
     v.tags = sanitizeTags(body.tags);
+  }
+  if (hasCategory) {
+    v.category = body.category.trim().slice(0, 40);
   }
   await saveVideoMeta(v);
   res.json({ ok: true, video: libraryEntry(v, prof.id) });
@@ -2160,6 +2356,112 @@ app.delete('/api/tube/:id', async (req, res) => {
   res.json({ ok: true, unshared: true });
 });
 
+// --- Playlists (multi-médias + partage inter-profils) -------------------------
+function decoratePlaylist(p, viewerId) {
+  const owner = profileStore.get(p.ownerId) || profileStore.get('default');
+  const validItems = (p.items || []).filter((id) => {
+    const v = library.get(id);
+    return v && (canViewVideo(v, viewerId) || p.ownerId === viewerId || (p.sharedWith || []).includes(viewerId));
+  });
+  return {
+    ...p,
+    items: validItems,
+    itemCount: validItems.length,
+    sharedWith: p.isOwner ? p.sharedWith : [],
+    sharedBy: !p.isOwner && owner ? { id: owner.id, name: owner.name, color: owner.color } : null,
+  };
+}
+
+app.get('/api/playlists', (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const list = playlistStore.listForProfile(prof.id).map((p) => decoratePlaylist(p, prof.id));
+  res.json({ playlists: list });
+});
+
+app.get('/api/playlists/:id', (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const raw = playlistStore.get(req.params.id, prof.id);
+  if (!raw) return res.status(404).json({ error: 'Playlist introuvable.' });
+  const playlist = decoratePlaylist(raw, prof.id);
+  const items = playlist.items
+    .map((id) => library.get(id))
+    .filter(Boolean)
+    .map((v) => libraryEntry(v, prof.id));
+  res.json({ playlist, items });
+});
+
+app.post('/api/playlists', (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const body = req.body || {};
+  const rawItems = Array.isArray(body.items) ? body.items : [];
+  const items = rawItems.filter((id) => {
+    const v = library.get(String(id || ''));
+    return v && canViewVideo(v, prof.id);
+  });
+  try {
+    const created = playlistStore.create({
+      name: body.name,
+      description: body.description,
+      ownerId: prof.id,
+      items,
+      sharedWith: sanitizeSharedWith(body.sharedWith, prof.id),
+    });
+    res.status(201).json({ ok: true, playlist: decoratePlaylist(created, prof.id) });
+  } catch (e) {
+    res.status(e.status || 400).json({ error: e.message });
+  }
+});
+
+app.patch('/api/playlists/:id', (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const body = req.body || {};
+  const patch = {};
+  if (body.name !== undefined) patch.name = body.name;
+  if (body.description !== undefined) patch.description = body.description;
+  if (Array.isArray(body.items)) {
+    patch.items = body.items.map((x) => String(x || '')).filter((id) => {
+      const v = library.get(id);
+      return v && canViewVideo(v, prof.id);
+    });
+  }
+  if (Array.isArray(body.addIds)) {
+    patch.addIds = body.addIds.map((x) => String(x || '')).filter((id) => {
+      const v = library.get(id);
+      return v && canViewVideo(v, prof.id);
+    });
+  }
+  if (Array.isArray(body.removeIds)) patch.removeIds = body.removeIds;
+  if (Array.isArray(body.sharedWith)) {
+    patch.sharedWith = sanitizeSharedWith(body.sharedWith, prof.id);
+  }
+  try {
+    const updated = playlistStore.update(req.params.id, patch, { profileId: prof.id });
+    res.json({ ok: true, playlist: decoratePlaylist(updated, prof.id) });
+  } catch (e) {
+    res.status(e.status || 400).json({ error: e.message });
+  }
+});
+
+app.delete('/api/playlists/:id', (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  try {
+    const out = playlistStore.remove(req.params.id, { profileId: prof.id });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(e.status || 400).json({ error: e.message });
+  }
+});
+
 // Page « watch » (façon YouTube) : sert la page vidéo ; les assets sont absolus.
 app.get('/watch/:id', (req, res) => {
   if (!TUBE_ENABLED) return res.status(404).send('Bibliothèque désactivée.');
@@ -2179,7 +2481,7 @@ app.get('/api/tube/stream/:id', (req, res) => {
   const prof = requireProfile(req, res);
   if (!prof) return;
   const v = library.get(req.params.id);
-  if (!v || !canViewVideo(v, prof.id)) return res.status(404).send('Vidéo introuvable.');
+  if (!v || !canReadMedia(v, prof.id)) return res.status(404).send('Vidéo introuvable.');
   const inline = req.query.download !== '1' && req.query.download !== 'true';
   streamVideoFile(req, res, v.filePath, v.fileName, inline);
 });
@@ -2193,19 +2495,7 @@ function streamVideoFile(req, res, filePath, fileName, inline) {
   fsp.stat(filePath)
     .then((stat) => {
       const total = stat.size;
-      const ext = path.extname(filePath).toLowerCase();
-      const type =
-        ext === '.webm'
-          ? 'video/webm'
-          : ext === '.mkv'
-            ? 'video/x-matroska'
-            : ext === '.m4a'
-              ? 'audio/mp4'
-              : ext === '.mp3'
-                ? 'audio/mpeg'
-                : ext === '.opus' || ext === '.ogg'
-                  ? 'audio/ogg'
-                  : 'video/mp4';
+      const type = mimeForExt(filePath);
       const range = req.headers.range;
       res.set({
         'Content-Type': type,
