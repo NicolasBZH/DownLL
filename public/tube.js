@@ -1,4 +1,4 @@
-/* DownLL Tube — bibliothèque multi-médias (vidéos, musiques, photos), tri auto & playlists. */
+/* DownLL Tube — bibliothèque multi-médias, dossiers/playlists typés, import dossier & archives. */
 'use strict';
 
 (function () {
@@ -12,8 +12,13 @@
   const menuBtn = document.getElementById('ytMenuBtn');
   const sidebarBg = document.getElementById('ytSidebarBg');
   const sideHome = document.getElementById('ytSideHome');
-  const sidebarPlaylistsEl = document.getElementById('ytSidebarPlaylists');
   const newPlaylistBtn = document.getElementById('ytNewPlaylistBtn');
+  const plListVideo = document.getElementById('ytPlListVideo');
+  const plListAudio = document.getElementById('ytPlListAudio');
+  const plListPhoto = document.getElementById('ytPlListPhoto');
+  const plListMixed = document.getElementById('ytPlListMixed');
+  const plMixedWrap = document.getElementById('ytPlMixedWrap');
+  const collectionsStrip = document.getElementById('ytCollectionsStrip');
   const logoutBtn = document.getElementById('ytLogout');
   const sortEl = document.getElementById('ytSort');
   const groupEl = document.getElementById('ytGroupBy');
@@ -21,11 +26,15 @@
   const usageEl = document.getElementById('ytUsage');
   const importBtn = document.getElementById('ytImportBtn');
   const importFile = document.getElementById('ytImportFile');
+  const importFolderBtn = document.getElementById('ytImportFolderBtn');
+  const importFolder = document.getElementById('ytImportFolder');
+  const archiveBtn = document.getElementById('ytArchiveBtn');
   const selectBtn = document.getElementById('ytSelectBtn');
   const selectBar = document.getElementById('ytSelectBar');
   const selectCount = document.getElementById('ytSelectCount');
   const selectAllBtn = document.getElementById('ytSelectAll');
   const bulkPlaylistBtn = document.getElementById('ytBulkPlaylist');
+  const bulkArchiveBtn = document.getElementById('ytBulkArchive');
   const bulkTagBtn = document.getElementById('ytBulkTag');
   const bulkShareBtn = document.getElementById('ytBulkShare');
   const bulkDeleteBtn = document.getElementById('ytBulkDelete');
@@ -35,11 +44,13 @@
 
   // En-tête de playlist active
   const plHeader = document.getElementById('ytPlaylistHeader');
+  const plEyebrow = plHeader ? plHeader.querySelector('.yt-pl-eyebrow') : null;
   const plTitle = document.getElementById('ytPlTitle');
   const plDesc = document.getElementById('ytPlDesc');
   const plMeta = document.getElementById('ytPlMeta');
   const plPlayBtn = document.getElementById('ytPlPlay');
   const plShuffleBtn = document.getElementById('ytPlShuffle');
+  const plArchiveBtn = document.getElementById('ytPlArchive');
   const plRenameBtn = document.getElementById('ytPlRename');
   const plShareBtn = document.getElementById('ytPlShare');
   const plDeleteBtn = document.getElementById('ytPlDelete');
@@ -59,6 +70,28 @@
   const plShareList = document.getElementById('ytPlShareList');
   const plShareSave = document.getElementById('ytPlShareSave');
 
+  // Modal Archives
+  const arcModal = document.getElementById('ytArchiveModal');
+  const arcClose = document.getElementById('ytArcClose');
+  const arcTabImportBtn = document.getElementById('ytArcTabImportBtn');
+  const arcTabExportBtn = document.getElementById('ytArcTabExportBtn');
+  const arcTabImport = document.getElementById('ytArcTabImport');
+  const arcTabExport = document.getElementById('ytArcTabExport');
+  const arcImportFile = document.getElementById('ytArcImportFile');
+  const arcImportPw = document.getElementById('ytArcImportPw');
+  const arcCreatePl = document.getElementById('ytArcCreatePl');
+  const arcStatus = document.getElementById('ytArcStatus');
+  const arcImportGo = document.getElementById('ytArcImportGo');
+  const arcExportSource = document.getElementById('ytArcExportSource');
+  const arcExportName = document.getElementById('ytArcExportName');
+  const arcExportFormat = document.getElementById('ytArcExportFormat');
+  const arcExportGo = document.getElementById('ytArcExportGo');
+  const arcRepackFile = document.getElementById('ytArcRepackFile');
+  const arcRepackPw = document.getElementById('ytArcRepackPw');
+  const arcRepackFormat = document.getElementById('ytArcRepackFormat');
+  const arcCapNote = document.getElementById('ytArcCapNote');
+  const arcRepackGo = document.getElementById('ytArcRepackGo');
+
   // Lightbox photo
   const lb = document.getElementById('ytLightbox');
   const lbImg = document.getElementById('ytLbImg');
@@ -66,6 +99,7 @@
   const lbMeta = document.getElementById('ytLbMeta');
   const lbPrev = document.getElementById('ytLbPrev');
   const lbNext = document.getElementById('ytLbNext');
+  const lbSlideshow = document.getElementById('ytLbSlideshow');
   const lbZoom = document.getElementById('ytLbZoom');
   const lbFav = document.getElementById('ytLbFav');
   const lbPlaylist = document.getElementById('ytLbPlaylist');
@@ -94,8 +128,8 @@
 
   let allVideos = [];
   let playlists = [];
-  let activePlaylist = null; // objet playlist complet
-  let activePlaylistItems = []; // médias ordonnés retournés par /api/playlists/:id
+  let activePlaylist = null;
+  let activePlaylistItems = [];
   let activePlaylistId = new URLSearchParams(location.search).get('playlist') || '';
   let currentList = [];
   let filter = 'all';
@@ -106,16 +140,23 @@
   const selectedIds = new Set();
   let suppressNextClick = false;
   let plModalTargetIds = [];
+  let archiveCaps = { extract: ['zip', 'tar', 'tar.gz'], create: ['zip', 'tar.gz', 'tar'], tools: {} };
 
   // État lightbox
   let lbItems = [];
   let lbIndex = 0;
+  let lbSlideshowTimer = null;
 
   // État lecteur audio
   let audioQueue = [];
   let audioIndex = -1;
   let audioShuffle = false;
   let audioLoop = false;
+
+  const KIND_ICON = { video: '🎬', audio: '🎵', photo: '🖼', mixed: '📋' };
+  const KIND_LABEL = { video: 'Playlist vidéo', audio: 'Playlist musique', photo: 'Album / Dossier photo', mixed: 'Playlist mixte' };
+  const SUPPORTED_EXT_RE = /\.(mp4|mkv|webm|mov|m4v|avi|ts|flv|mp3|m4a|ogg|opus|wav|flac|jpg|jpeg|png|webp|gif)$/i;
+  const ARCHIVE_EXT_RE = /\.(zip|cbz|rar|cbr|7z|tar|tgz|tar\.gz|tar\.bz2|tar\.xz)$/i;
 
   try {
     const savedSort = localStorage.getItem('downll_sort');
@@ -141,11 +182,24 @@
     setTimeout(() => {
       t.classList.remove('show');
       setTimeout(() => t.remove(), 250);
-    }, 2800);
+    }, 3000);
   }
 
   function mediaTypeOf(v) {
     return v && ['video', 'audio', 'photo'].includes(v.mediaType) ? v.mediaType : 'video';
+  }
+
+  function kindOfPlaylist(p) {
+    return p && ['video', 'audio', 'photo', 'mixed'].includes(p.kind) ? p.kind : 'mixed';
+  }
+
+  function inferKindFromIds(ids) {
+    const types = new Set();
+    for (const id of ids || []) {
+      const v = allVideos.find((x) => x.id === id) || activePlaylistItems.find((x) => x.id === id);
+      if (v) types.add(mediaTypeOf(v));
+    }
+    return types.size === 1 ? [...types][0] : 'mixed';
   }
 
   function fmtSize(bytes) {
@@ -200,6 +254,7 @@
     }
     const emptySel = selectedIds.size === 0;
     if (bulkPlaylistBtn) bulkPlaylistBtn.disabled = emptySel;
+    if (bulkArchiveBtn) bulkArchiveBtn.disabled = emptySel;
     if (bulkTagBtn) bulkTagBtn.disabled = emptySel;
     if (bulkShareBtn) bulkShareBtn.disabled = emptySel;
     if (bulkDeleteBtn) bulkDeleteBtn.disabled = emptySel;
@@ -214,12 +269,47 @@
     render();
   }
 
-  // --- URL helper ------------------------------------------------------------
   function syncPlaylistUrl(plId) {
     const url = new URL(location.href);
     if (plId) url.searchParams.set('playlist', plId);
     else url.searchParams.delete('playlist');
     history.replaceState(null, '', url.pathname + url.search);
+  }
+
+  // --- Capacités archives ----------------------------------------------------
+  function populateFormatSelect(sel) {
+    if (!sel) return;
+    const allFmts = [
+      { value: 'zip', label: 'ZIP (.zip)' },
+      { value: 'tar.gz', label: 'TAR.GZ (.tar.gz)' },
+      { value: 'tar', label: 'TAR (.tar)' },
+      { value: '7z', label: '7Z (.7z)' },
+      { value: 'rar', label: 'RAR (.rar)' },
+    ];
+    const allowed = new Set(archiveCaps.create || ['zip', 'tar.gz', 'tar']);
+    sel.innerHTML = '';
+    for (const f of allFmts) {
+      const opt = document.createElement('option');
+      opt.value = f.value;
+      const ok = allowed.has(f.value);
+      opt.textContent = ok ? f.label : `${f.label} (indispo)`;
+      opt.disabled = !ok;
+      sel.appendChild(opt);
+    }
+    if (arcCapNote) {
+      const extList = (archiveCaps.extract || []).join(', ').toUpperCase();
+      const crtList = (archiveCaps.create || []).join(', ').toUpperCase();
+      arcCapNote.textContent = `Extraction : ${extList} · Création : ${crtList}`;
+    }
+  }
+
+  async function loadArchiveCapabilities() {
+    try {
+      const r = await fetch('/api/archives/capabilities');
+      if (r.ok) archiveCaps = await r.json();
+    } catch {}
+    populateFormatSelect(arcExportFormat);
+    populateFormatSelect(arcRepackFormat);
   }
 
   // --- Playlists API & UI ----------------------------------------------------
@@ -260,41 +350,109 @@
     } catch {}
   }
 
-  function renderSidebarPlaylists() {
-    if (sideHome) sideHome.classList.toggle('active', !activePlaylistId);
-    if (!sidebarPlaylistsEl) return;
-    sidebarPlaylistsEl.innerHTML = '';
-    if (!playlists.length) {
-      const hint = document.createElement('div');
-      hint.style.cssText = 'padding:4px 10px;font-size:12px;color:var(--muted);';
-      hint.textContent = 'Aucune playlist';
-      sidebarPlaylistsEl.appendChild(hint);
+  async function openPlaylist(plId) {
+    activePlaylistId = plId;
+    syncPlaylistUrl(plId);
+    await loadActivePlaylist(plId);
+    renderSidebarPlaylists();
+    closeSidebar();
+    render();
+  }
+
+  function makeSidebarPlaylistBtn(p) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'yt-side-pl' + (p.id === activePlaylistId ? ' active' : '');
+    b.title = p.name;
+    const ic = document.createElement('span');
+    ic.textContent = p.isOwner === false ? '👥' : (KIND_ICON[kindOfPlaylist(p)] || '📋');
+    const nm = document.createElement('span');
+    nm.className = 'yt-side-pl-name';
+    nm.textContent = p.name;
+    const ct = document.createElement('span');
+    ct.className = 'yt-side-pl-count';
+    ct.textContent = String(p.itemCount != null ? p.itemCount : (p.items || []).length);
+    b.append(ic, nm, ct);
+    b.addEventListener('click', () => openPlaylist(p.id));
+    return b;
+  }
+
+  function renderSidebarGroup(el, items, emptyText) {
+    if (!el) return;
+    el.innerHTML = '';
+    if (!items.length) {
+      if (emptyText) {
+        const hint = document.createElement('div');
+        hint.className = 'yt-side-pl-empty';
+        hint.textContent = emptyText;
+        el.appendChild(hint);
+      }
       return;
     }
-    for (const p of playlists) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'yt-side-pl' + (p.id === activePlaylistId ? ' active' : '');
-      b.title = p.name;
-      const ic = document.createElement('span');
-      ic.textContent = p.isOwner === false ? '👥' : '📋';
-      const nm = document.createElement('span');
-      nm.className = 'yt-side-pl-name';
-      nm.textContent = p.name;
-      const ct = document.createElement('span');
-      ct.className = 'yt-side-pl-count';
-      ct.textContent = String(p.itemCount != null ? p.itemCount : (p.items || []).length);
-      b.append(ic, nm, ct);
-      b.addEventListener('click', async () => {
-        activePlaylistId = p.id;
-        syncPlaylistUrl(p.id);
-        await loadActivePlaylist(p.id);
-        renderSidebarPlaylists();
-        closeSidebar();
-        render();
-      });
-      sidebarPlaylistsEl.appendChild(b);
+    for (const p of items) el.appendChild(makeSidebarPlaylistBtn(p));
+  }
+
+  function renderSidebarPlaylists() {
+    if (sideHome) sideHome.classList.toggle('active', !activePlaylistId);
+    const vids = playlists.filter((p) => kindOfPlaylist(p) === 'video');
+    const auds = playlists.filter((p) => kindOfPlaylist(p) === 'audio');
+    const phos = playlists.filter((p) => kindOfPlaylist(p) === 'photo');
+    const mixs = playlists.filter((p) => kindOfPlaylist(p) === 'mixed');
+    renderSidebarGroup(plListVideo, vids, 'Aucune playlist');
+    renderSidebarGroup(plListAudio, auds, 'Aucune playlist');
+    renderSidebarGroup(plListPhoto, phos, 'Aucun album');
+    renderSidebarGroup(plListMixed, mixs, '');
+    if (plMixedWrap) plMixedWrap.classList.toggle('hidden', mixs.length === 0);
+  }
+
+  function renderCollectionsStrip() {
+    if (!collectionsStrip) return;
+    if (activePlaylist || !['photo', 'audio', 'video'].includes(filter)) {
+      collectionsStrip.classList.add('hidden');
+      collectionsStrip.innerHTML = '';
+      return;
     }
+    const matching = playlists.filter((p) => kindOfPlaylist(p) === filter);
+    collectionsStrip.innerHTML = '';
+    collectionsStrip.classList.remove('hidden');
+
+    for (const p of matching) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'yt-col-card';
+      const cover = document.createElement('div');
+      cover.className = 'yt-col-cover';
+      if (p.coverUrl) {
+        const img = document.createElement('img');
+        img.src = p.coverUrl;
+        img.alt = '';
+        img.loading = 'lazy';
+        cover.appendChild(img);
+      } else {
+        cover.textContent = KIND_ICON[filter] || '📋';
+      }
+      const body = document.createElement('div');
+      body.className = 'yt-col-body';
+      const t = document.createElement('div');
+      t.className = 'yt-col-title';
+      t.textContent = p.name;
+      const m = document.createElement('div');
+      m.className = 'yt-col-meta';
+      const cnt = p.itemCount != null ? p.itemCount : (p.items || []).length;
+      m.textContent = `${cnt} élément${cnt > 1 ? 's' : ''}` + (p.isOwner === false ? ' · Partagé' : '');
+      body.append(t, m);
+      card.append(cover, body);
+      card.addEventListener('click', () => openPlaylist(p.id));
+      collectionsStrip.appendChild(card);
+    }
+
+    const addCard = document.createElement('button');
+    addCard.type = 'button';
+    addCard.className = 'yt-col-card is-new';
+    addCard.textContent =
+      filter === 'photo' ? '+ Nouvel album photo' : filter === 'audio' ? '+ Playlist musique' : '+ Playlist vidéo';
+    addCard.addEventListener('click', () => createPlaylistPrompt([], filter));
+    collectionsStrip.appendChild(addCard);
   }
 
   function renderPlaylistHeader() {
@@ -305,6 +463,12 @@
     }
     plHeader.classList.remove('hidden');
     const isOwner = activePlaylist.isOwner !== false;
+    const kind = kindOfPlaylist(activePlaylist);
+    if (plEyebrow) plEyebrow.textContent = `${KIND_ICON[kind] || '📋'} ${KIND_LABEL[kind] || 'Playlist'}`;
+    if (plPlayBtn) {
+      plPlayBtn.textContent =
+        kind === 'photo' ? '▶ Diaporama' : kind === 'audio' ? '▶ Tout écouter' : '▶ Tout lire';
+    }
     plTitle.textContent = activePlaylist.name;
     if (activePlaylist.description) {
       plDesc.textContent = activePlaylist.description;
@@ -325,19 +489,29 @@
     if (plDeleteBtn) plDeleteBtn.textContent = isOwner ? 'Supprimer' : 'Retirer';
   }
 
-  async function createPlaylistPrompt(initialItems = []) {
-    const name = prompt('Nom de la nouvelle playlist :');
+  async function createPlaylistPrompt(initialItems = [], forcedKind = null) {
+    const label =
+      forcedKind === 'photo'
+        ? 'Nom du nouvel album / dossier photo :'
+        : forcedKind === 'audio'
+          ? 'Nom de la nouvelle playlist musique :'
+          : forcedKind === 'video'
+            ? 'Nom de la nouvelle playlist vidéo :'
+            : 'Nom de la nouvelle playlist :';
+    const name = prompt(label);
     if (!name || !name.trim()) return null;
+    const kind = forcedKind || (initialItems.length ? inferKindFromIds(initialItems) : (['photo', 'audio', 'video'].includes(filter) ? filter : 'mixed'));
     try {
       const r = await fetch('/api/playlists', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name.trim(), items: initialItems }),
+        body: JSON.stringify({ name: name.trim(), items: initialItems, kind }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || 'Échec création playlist');
-      toast('Playlist « ' + d.playlist.name + ' » créée');
+      toast(`« ${d.playlist.name} » créée`);
       await loadPlaylists();
+      renderCollectionsStrip();
       return d.playlist;
     } catch (e) {
       toast(e.message, true);
@@ -348,10 +522,15 @@
   function openPlaylistModal(targetIds) {
     plModalTargetIds = [...new Set((targetIds || []).filter(Boolean))];
     if (!plModal || !plModalTargetIds.length) return;
+    const targetKind = inferKindFromIds(plModalTargetIds);
     plModalTitle.textContent =
       plModalTargetIds.length > 1
         ? `Ajouter ${plModalTargetIds.length} éléments à…`
-        : 'Ajouter à une playlist';
+        : targetKind === 'photo'
+          ? 'Ajouter à un album photo'
+          : targetKind === 'audio'
+            ? 'Ajouter à une playlist musique'
+            : 'Ajouter à une playlist';
     renderPlaylistModalList();
     plModal.classList.remove('hidden');
   }
@@ -364,11 +543,19 @@
   function renderPlaylistModalList() {
     if (!plModalList) return;
     plModalList.innerHTML = '';
-    const owned = playlists.filter((p) => p.isOwner !== false);
+    const targetKind = inferKindFromIds(plModalTargetIds);
+    const owned = playlists
+      .filter((p) => p.isOwner !== false)
+      .sort((a, b) => {
+        const aMatch = kindOfPlaylist(a) === targetKind ? 0 : 1;
+        const bMatch = kindOfPlaylist(b) === targetKind ? 0 : 1;
+        if (aMatch !== bMatch) return aMatch - bMatch;
+        return (a.name || '').localeCompare(b.name || '', 'fr');
+      });
     if (!owned.length) {
       const p = document.createElement('p');
       p.style.cssText = 'color:var(--muted);font-size:13px;margin:6px 0;';
-      p.textContent = 'Aucune playlist pour le moment — créez-en une ci-dessous.';
+      p.textContent = 'Aucune playlist / dossier pour le moment — créez-en un ci-dessous.';
       plModalList.appendChild(p);
       return;
     }
@@ -394,6 +581,7 @@
           pl.itemCount = d.playlist.itemCount;
           if (activePlaylistId === pl.id) await loadActivePlaylist(pl.id);
           renderSidebarPlaylists();
+          renderCollectionsStrip();
           if (activePlaylistId === pl.id) render();
           toast(chk.checked ? `Ajouté à « ${pl.name} »` : `Retiré de « ${pl.name} »`);
         } catch {
@@ -405,7 +593,7 @@
       });
       const txt = document.createElement('span');
       txt.style.flex = '1';
-      txt.textContent = pl.name;
+      txt.textContent = `${KIND_ICON[kindOfPlaylist(pl)] || '📋'} ${pl.name}`;
       const cnt = document.createElement('span');
       cnt.className = 'yt-side-pl-count';
       cnt.textContent = String(pl.itemCount != null ? pl.itemCount : (pl.items || []).length);
@@ -443,6 +631,167 @@
       }
     }
     plShareModal.classList.remove('hidden');
+  }
+
+  // --- Archives : UI, import/extraction, export et re-archivage --------------
+  function setArchiveStatus(msg, isErr) {
+    if (!arcStatus) return;
+    if (!msg) {
+      arcStatus.classList.add('hidden');
+      arcStatus.textContent = '';
+      return;
+    }
+    arcStatus.textContent = msg;
+    arcStatus.classList.toggle('is-err', !!isErr);
+    arcStatus.classList.remove('hidden');
+  }
+
+  function switchArchiveTab(tab) {
+    const isImport = tab !== 'export';
+    if (arcTabImportBtn) {
+      arcTabImportBtn.classList.toggle('active', isImport);
+      arcTabImportBtn.setAttribute('aria-selected', isImport ? 'true' : 'false');
+    }
+    if (arcTabExportBtn) {
+      arcTabExportBtn.classList.toggle('active', !isImport);
+      arcTabExportBtn.setAttribute('aria-selected', !isImport ? 'true' : 'false');
+    }
+    if (arcTabImport) arcTabImport.classList.toggle('hidden', !isImport);
+    if (arcTabExport) arcTabExport.classList.toggle('hidden', isImport);
+  }
+
+  function openArchiveModal(tab = 'import', defaultSource = null) {
+    if (!arcModal) return;
+    switchArchiveTab(tab);
+    setArchiveStatus('');
+    if (arcExportSource) {
+      if (defaultSource) arcExportSource.value = defaultSource;
+      else if (activePlaylist) arcExportSource.value = 'playlist';
+      else if (selectedIds.size > 0) arcExportSource.value = 'selected';
+      else if (['photo', 'audio', 'video'].includes(filter)) arcExportSource.value = filter;
+      else arcExportSource.value = 'all';
+    }
+    if (arcExportName && !arcExportName.value.trim()) {
+      arcExportName.value = activePlaylist ? activePlaylist.name : 'downll-media';
+    }
+    arcModal.classList.remove('hidden');
+  }
+
+  function closeArchiveModal() {
+    if (arcModal) arcModal.classList.add('hidden');
+  }
+
+  function triggerBlobDownload(blob, fallbackName) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fallbackName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  function filenameFromDisposition(header, fallback) {
+    const m = /filename\*=UTF-8''([^;]+)/i.exec(header || '') || /filename="([^"]+)"/i.exec(header || '');
+    if (!m) return fallback;
+    try { return decodeURIComponent(m[1]); } catch { return m[1]; }
+  }
+
+  function importArchiveFile(file, password = '', createPl = true) {
+    if (!file) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      if (arcImportGo) arcImportGo.disabled = true;
+      setArchiveStatus('Envoi de l’archive 0%…');
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/tube/import-archive');
+      xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name || 'archive.zip'));
+      xhr.setRequestHeader('X-Create-Playlist', createPl ? '1' : '0');
+      if (password) xhr.setRequestHeader('X-Archive-Password', encodeURIComponent(password));
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable) {
+          const pct = Math.round((ev.loaded / ev.total) * 100);
+          setArchiveStatus(pct >= 100 ? 'Extraction et classement en cours…' : `Envoi de l’archive ${pct}%…`);
+        }
+      };
+      xhr.onload = async () => {
+        if (arcImportGo) arcImportGo.disabled = false;
+        let d = {};
+        try { d = JSON.parse(xhr.responseText || '{}'); } catch {}
+        if (xhr.status >= 200 && xhr.status < 300) {
+          const plCount = Array.isArray(d.playlists) ? d.playlists.length : 0;
+          const msg = `${d.importedCount || 0} média(s) importé(s)` +
+            (plCount ? ` · ${plCount} dossier(s)/playlist(s)` : '') +
+            (d.skippedCount ? ` (${d.skippedCount} ignoré(s))` : '');
+          setArchiveStatus(msg, false);
+          toast(msg);
+          if (arcImportFile) arcImportFile.value = '';
+          await load();
+          resolve(true);
+        } else {
+          const err = d.error || 'Échec de l’extraction de l’archive.';
+          setArchiveStatus(err, true);
+          toast(err, true);
+          resolve(false);
+        }
+      };
+      xhr.onerror = () => {
+        if (arcImportGo) arcImportGo.disabled = false;
+        setArchiveStatus('Erreur réseau lors de l’envoi de l’archive.', true);
+        resolve(false);
+      };
+      xhr.send(file);
+    });
+  }
+
+  async function createAndDownloadArchive({ ids = null, playlistId = null, format = 'zip', name = 'downll-media' }) {
+    try {
+      toast('Création de l’archive en cours…');
+      const r = await fetch('/api/archives/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids, playlistId, format, name }),
+      });
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        throw new Error(d.error || 'Échec de création de l’archive.');
+      }
+      const blob = await r.blob();
+      const fname = filenameFromDisposition(r.headers.get('Content-Disposition'), `${name}.${format}`);
+      triggerBlobDownload(blob, fname);
+      toast(`Archive prête : ${fname}`);
+    } catch (e) {
+      toast(e.message, true);
+    }
+  }
+
+  async function repackArchiveFile(file, targetFormat, password = '') {
+    if (!file) return;
+    if (arcRepackGo) arcRepackGo.disabled = true;
+    try {
+      toast('Conversion de l’archive en cours…');
+      const r = await fetch('/api/archives/repack', {
+        method: 'POST',
+        headers: {
+          'X-File-Name': encodeURIComponent(file.name || 'archive.zip'),
+          'X-Target-Format': targetFormat || 'zip',
+          ...(password ? { 'X-Archive-Password': encodeURIComponent(password) } : {}),
+        },
+        body: file,
+      });
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        throw new Error(d.error || 'Échec de conversion de l’archive.');
+      }
+      const blob = await r.blob();
+      const fname = filenameFromDisposition(r.headers.get('Content-Disposition'), `archive.${targetFormat}`);
+      triggerBlobDownload(blob, fname);
+      toast(`Convertie : ${fname}`);
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      if (arcRepackGo) arcRepackGo.disabled = false;
+    }
   }
 
   // --- Lecteur audio persistant ----------------------------------------------
@@ -545,9 +894,7 @@
     abSeek.addEventListener('pointerdown', () => { abSeek.dataset.dragging = '1'; });
     abSeek.addEventListener('pointerup', () => { delete abSeek.dataset.dragging; });
     abSeek.addEventListener('input', () => {
-      if (audioEl && Number.isFinite(Number(abSeek.value))) {
-        audioEl.currentTime = Number(abSeek.value);
-      }
+      if (audioEl && Number.isFinite(Number(abSeek.value))) audioEl.currentTime = Number(abSeek.value);
     });
   }
   if (abClose) {
@@ -562,7 +909,30 @@
     });
   }
 
-  // --- Lightbox Photo --------------------------------------------------------
+  // --- Lightbox Photo (+ diaporama) ------------------------------------------
+  function stopSlideshow() {
+    if (lbSlideshowTimer) {
+      clearInterval(lbSlideshowTimer);
+      lbSlideshowTimer = null;
+    }
+    if (lbSlideshow) {
+      lbSlideshow.textContent = '▶';
+      lbSlideshow.classList.remove('is-active');
+      lbSlideshow.title = 'Diaporama';
+    }
+  }
+
+  function startSlideshow() {
+    stopSlideshow();
+    if (lbItems.length < 2) return;
+    lbSlideshowTimer = setInterval(() => stepLightbox(1), 3500);
+    if (lbSlideshow) {
+      lbSlideshow.textContent = '⏸';
+      lbSlideshow.classList.add('is-active');
+      lbSlideshow.title = 'Arrêter le diaporama';
+    }
+  }
+
   function renderLightbox() {
     if (!lb || !lbItems.length) return;
     const item = lbItems[lbIndex];
@@ -573,7 +943,7 @@
     lbTitle.textContent = item.title || 'Photo';
     lbMeta.textContent = [
       `${lbIndex + 1} / ${lbItems.length}`,
-      item.category,
+      item.folder || item.category,
       fmtSize(item.size),
       fmtDate(item.addedAt),
     ].filter(Boolean).join(' · ');
@@ -585,16 +955,20 @@
     if (lbShare) lbShare.classList.toggle('hidden', !isOwner);
     if (lbPrev) lbPrev.classList.toggle('hidden', lbItems.length < 2);
     if (lbNext) lbNext.classList.toggle('hidden', lbItems.length < 2);
+    if (lbSlideshow) lbSlideshow.classList.toggle('hidden', lbItems.length < 2);
   }
 
-  function openLightbox(item, pool) {
+  function openLightbox(item, pool, autoSlideshow = false) {
     lbItems = (pool || currentList).filter((x) => mediaTypeOf(x) === 'photo');
     lbIndex = Math.max(0, lbItems.findIndex((x) => x.id === item.id));
     renderLightbox();
     lb.classList.remove('hidden');
+    if (autoSlideshow) startSlideshow();
+    else stopSlideshow();
   }
 
   function closeLightbox() {
+    stopSlideshow();
     if (!lb) return;
     lb.classList.add('hidden');
     lbImg.classList.remove('zoomed');
@@ -610,6 +984,12 @@
   if (lbClose) lbClose.addEventListener('click', closeLightbox);
   if (lbPrev) lbPrev.addEventListener('click', () => stepLightbox(-1));
   if (lbNext) lbNext.addEventListener('click', () => stepLightbox(1));
+  if (lbSlideshow) {
+    lbSlideshow.addEventListener('click', () => {
+      if (lbSlideshowTimer) stopSlideshow();
+      else startSlideshow();
+    });
+  }
   if (lbZoom) lbZoom.addEventListener('click', () => lbImg.classList.toggle('zoomed'));
   if (lbImg) lbImg.addEventListener('click', () => lbImg.classList.toggle('zoomed'));
   if (lbFav) {
@@ -839,7 +1219,7 @@
     const plAddBtn = document.createElement('button');
     plAddBtn.className = 'yt-card-pl';
     plAddBtn.type = 'button';
-    plAddBtn.title = 'Ajouter à une playlist';
+    plAddBtn.title = type === 'photo' ? 'Ajouter à un album photo' : 'Ajouter à une playlist';
     plAddBtn.textContent = '📋';
     plAddBtn.addEventListener('click', (e) => {
       e.preventDefault();
@@ -975,6 +1355,7 @@
     const meta = document.createElement('div');
     meta.className = 'yt-card-meta';
     meta.textContent = [
+      v.folder ? '📁 ' + v.folder : '',
       v.sourceSite && v.sourceSite !== 'local' ? v.sourceSite : '',
       fmtDate(v.addedAt),
       fmtSize(v.size),
@@ -1021,9 +1402,8 @@
       b.className = 'yt-chip' + (activeTag.toLowerCase() === label.toLowerCase() ? ' active' : '');
       b.textContent = '#' + label;
       b.addEventListener('click', () => {
-        if (activeTag.toLowerCase() === label.toLowerCase()) {
-          activeTag = '';
-        } else {
+        if (activeTag.toLowerCase() === label.toLowerCase()) activeTag = '';
+        else {
           activeTag = label;
           chips.forEach((x) => x.classList.remove('active'));
         }
@@ -1058,6 +1438,10 @@
       const c = v.category || (mediaTypeOf(v) === 'photo' ? 'Photos' : mediaTypeOf(v) === 'audio' ? 'Musique' : 'Vidéos');
       return { key: c, label: c };
     }
+    if (groupMode === 'folder') {
+      const f = v.folder || '';
+      return { key: f || 'zzz-root', label: f ? '📁 ' + f : 'Racine' };
+    }
     if (groupMode === 'month') {
       const m = v.month || 'Inconnu';
       return { key: m, label: fmtMonth(m) };
@@ -1071,6 +1455,7 @@
 
   function render() {
     renderPlaylistHeader();
+    renderCollectionsStrip();
     const q = (search.value || '').trim().toLowerCase();
     let list = activePlaylist ? [...activePlaylistItems] : [...allVideos];
 
@@ -1079,8 +1464,9 @@
         const title = (v.title || '').toLowerCase();
         const cat = (v.category || '').toLowerCase();
         const src = (v.sourceSite || '').toLowerCase();
+        const fld = (v.folder || '').toLowerCase();
         const tags = (v.tags || []).join(' ').toLowerCase();
-        return title.includes(q) || cat.includes(q) || src.includes(q) || tags.includes(q);
+        return title.includes(q) || cat.includes(q) || src.includes(q) || fld.includes(q) || tags.includes(q);
       });
     }
     if (activeTag) {
@@ -1099,9 +1485,7 @@
       list = list.filter((v) => v.isOwner === false);
     }
 
-    if (!activePlaylist) {
-      list = sortItems(list);
-    }
+    if (!activePlaylist) list = sortItems(list);
     currentList = list;
 
     grid.innerHTML = '';
@@ -1112,7 +1496,7 @@
       empty.querySelector('.yt-empty-title').textContent = q
         ? 'Aucun résultat pour « ' + q + ' »'
         : activePlaylist
-          ? 'Cette playlist est vide'
+          ? 'Ce dossier / playlist est vide'
           : filter === 'photo'
             ? 'Aucune photo pour l\u2019instant'
             : filter === 'audio'
@@ -1194,9 +1578,121 @@
       renderTagChips();
       await loadPlaylists();
       render();
-    } catch {
-      /* réseau : on garde l'affichage courant */
+    } catch {}
+  }
+
+  // --- Import multi-fichiers & dossiers (avec création auto de playlists) ----
+  function isSupportedUploadFile(file) {
+    if (!file) return false;
+    if (SUPPORTED_EXT_RE.test(file.name || '')) return true;
+    const t = String(file.type || '');
+    return t.startsWith('video/') || t.startsWith('audio/') || t.startsWith('image/');
+  }
+
+  function uploadSingleFile(file, labelPrefix, folderPath = '') {
+    return new Promise((resolve) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/tube/upload');
+      xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name || 'media.mp4'));
+      if (folderPath) xhr.setRequestHeader('X-Folder-Path', encodeURIComponent(folderPath));
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && importBtn) {
+          const pct = Math.round((ev.loaded / ev.total) * 100);
+          importBtn.textContent = pct >= 100 ? `${labelPrefix} Traitement…` : `${labelPrefix} ${pct}%…`;
+        }
+      };
+      xhr.onload = () => {
+        let d = {};
+        try { d = JSON.parse(xhr.responseText || '{}'); } catch {}
+        if (xhr.status >= 200 && xhr.status < 300) resolve({ ok: true, video: d.video });
+        else resolve({ ok: false, error: `${file.name} : ${d.error || 'Échec de l’import.'}` });
+      };
+      xhr.onerror = () => resolve({ ok: false, error: `${file.name} : erreur réseau` });
+      xhr.send(file);
+    });
+  }
+
+  async function uploadFiles(items, createFolderPlaylists = false) {
+    // items peut être une FileList ou un tableau [{ file, folder }]
+    const list = Array.from(items || [])
+      .map((entry) => {
+        if (entry && entry.file) return entry;
+        const rel = String((entry && entry.webkitRelativePath) || '');
+        const parts = rel ? rel.replace(/\\/g, '/').split('/').filter(Boolean) : [];
+        if (parts.length > 1) parts.pop();
+        return { file: entry, folder: parts.join('/') };
+      })
+      .filter((x) => isSupportedUploadFile(x.file));
+
+    if (!list.length || !importBtn) return;
+    importBtn.disabled = true;
+    if (importFolderBtn) importFolderBtn.disabled = true;
+    const errors = [];
+    const folderGroups = new Map();
+
+    for (let i = 0; i < list.length; i++) {
+      const { file, folder } = list[i];
+      const prefix = list.length > 1 ? `Import ${i + 1}/${list.length}` : 'Import';
+      importBtn.textContent = `${prefix} 0%…`;
+      const res = await uploadSingleFile(file, prefix, folder);
+      if (!res.ok) errors.push(res.error);
+      else if (createFolderPlaylists && folder && res.video && res.video.id) {
+        if (!folderGroups.has(folder)) folderGroups.set(folder, []);
+        folderGroups.get(folder).push(res.video.id);
+      }
     }
+
+    if (createFolderPlaylists && folderGroups.size > 0) {
+      await load();
+      for (const [folderPath, ids] of folderGroups.entries()) {
+        if (!ids.length) continue;
+        const segs = folderPath.split('/').filter(Boolean);
+        const name = (segs[segs.length - 1] || folderPath).slice(0, 60);
+        const kind = inferKindFromIds(ids);
+        await fetch('/api/playlists', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, kind, items: ids }),
+        }).catch(() => {});
+      }
+    }
+
+    importBtn.disabled = false;
+    importBtn.textContent = '⬆ Importer';
+    if (importFolderBtn) importFolderBtn.disabled = false;
+    if (importFile) importFile.value = '';
+    if (importFolder) importFolder.value = '';
+    if (errors.length) alert(errors.join('\n'));
+    else toast(`${list.length} fichier${list.length > 1 ? 's' : ''} importé${list.length > 1 ? 's' : ''}` + (folderGroups.size ? ` · ${folderGroups.size} dossier(s)` : ''));
+    await load();
+  }
+
+  async function traverseEntry(entry, prefix = '') {
+    if (!entry) return [];
+    if (entry.isFile) {
+      return new Promise((resolve) => {
+        entry.file(
+          (file) => resolve([{ file, folder: prefix }]),
+          () => resolve([])
+        );
+      });
+    }
+    if (entry.isDirectory) {
+      const nextPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
+      const reader = entry.createReader();
+      const allEntries = [];
+      while (true) {
+        const batch = await new Promise((resolve) => {
+          reader.readEntries(resolve, () => resolve([]));
+        });
+        if (!batch || !batch.length) break;
+        allEntries.push(...batch);
+      }
+      const out = [];
+      for (const child of allEntries) out.push(...(await traverseEntry(child, nextPrefix)));
+      return out;
+    }
+    return [];
   }
 
   // --- Events ----------------------------------------------------------------
@@ -1239,6 +1735,60 @@
     });
   }
 
+  if (importBtn && importFile) {
+    importBtn.addEventListener('click', () => importFile.click());
+    importFile.addEventListener('change', () => {
+      if (importFile.files && importFile.files.length) uploadFiles(importFile.files, false);
+    });
+  }
+  if (importFolderBtn && importFolder) {
+    importFolderBtn.addEventListener('click', () => importFolder.click());
+    importFolder.addEventListener('change', () => {
+      if (importFolder.files && importFolder.files.length) uploadFiles(importFolder.files, true);
+    });
+  }
+
+  // Archive modal events
+  if (archiveBtn) archiveBtn.addEventListener('click', () => openArchiveModal('import'));
+  if (arcClose) arcClose.addEventListener('click', closeArchiveModal);
+  if (arcModal) arcModal.addEventListener('click', (e) => { if (e.target === arcModal) closeArchiveModal(); });
+  if (arcTabImportBtn) arcTabImportBtn.addEventListener('click', () => switchArchiveTab('import'));
+  if (arcTabExportBtn) arcTabExportBtn.addEventListener('click', () => switchArchiveTab('export'));
+  if (arcImportGo) {
+    arcImportGo.addEventListener('click', () => {
+      const f = arcImportFile && arcImportFile.files && arcImportFile.files[0];
+      if (!f) { setArchiveStatus('Choisis d’abord un fichier archive.', true); return; }
+      importArchiveFile(f, arcImportPw ? arcImportPw.value : '', !arcCreatePl || arcCreatePl.checked);
+    });
+  }
+  if (arcExportGo) {
+    arcExportGo.addEventListener('click', () => {
+      const src = arcExportSource ? arcExportSource.value : 'all';
+      const fmt = arcExportFormat ? arcExportFormat.value : 'zip';
+      const name = (arcExportName && arcExportName.value.trim()) || 'downll-media';
+      if (src === 'playlist') {
+        if (!activePlaylist) { toast('Aucune playlist active.', true); return; }
+        createAndDownloadArchive({ playlistId: activePlaylist.id, format: fmt, name });
+        return;
+      }
+      if (src === 'selected') {
+        if (!selectedIds.size) { toast('Aucun élément sélectionné.', true); return; }
+        createAndDownloadArchive({ ids: [...selectedIds], format: fmt, name });
+        return;
+      }
+      const list = src === 'all' ? allVideos : allVideos.filter((v) => mediaTypeOf(v) === src);
+      if (!list.length) { toast('Aucun média dans cette catégorie.', true); return; }
+      createAndDownloadArchive({ ids: list.map((v) => v.id), format: fmt, name });
+    });
+  }
+  if (arcRepackGo) {
+    arcRepackGo.addEventListener('click', () => {
+      const f = arcRepackFile && arcRepackFile.files && arcRepackFile.files[0];
+      if (!f) { toast('Choisis une archive source.', true); return; }
+      repackArchiveFile(f, arcRepackFormat ? arcRepackFormat.value : 'zip', arcRepackPw ? arcRepackPw.value : '');
+    });
+  }
+
   // Playlist buttons
   if (sideHome) {
     sideHome.addEventListener('click', (e) => {
@@ -1252,9 +1802,10 @@
       render();
     });
   }
-  if (newPlaylistBtn) {
-    newPlaylistBtn.addEventListener('click', () => createPlaylistPrompt([]));
-  }
+  if (newPlaylistBtn) newPlaylistBtn.addEventListener('click', () => createPlaylistPrompt([]));
+  document.querySelectorAll('[data-pl-kind]').forEach((btn) => {
+    btn.addEventListener('click', () => createPlaylistPrompt([], btn.dataset.plKind));
+  });
   if (plCloseBtn) {
     plCloseBtn.addEventListener('click', () => {
       activePlaylistId = '';
@@ -1265,10 +1816,16 @@
       render();
     });
   }
+  if (plArchiveBtn) {
+    plArchiveBtn.addEventListener('click', () => {
+      if (!activePlaylist) return;
+      openArchiveModal('export', 'playlist');
+    });
+  }
   if (plRenameBtn) {
     plRenameBtn.addEventListener('click', async () => {
       if (!activePlaylist) return;
-      const next = prompt('Nouveau nom de la playlist :', activePlaylist.name);
+      const next = prompt('Nouveau nom :', activePlaylist.name);
       if (!next || !next.trim() || next.trim() === activePlaylist.name) return;
       const r = await fetch('/api/playlists/' + encodeURIComponent(activePlaylist.id), {
         method: 'PATCH',
@@ -1283,11 +1840,7 @@
   }
   if (plShareBtn) plShareBtn.addEventListener('click', openPlShareModal);
   if (plShareClose) plShareClose.addEventListener('click', () => plShareModal.classList.add('hidden'));
-  if (plShareModal) {
-    plShareModal.addEventListener('click', (e) => {
-      if (e.target === plShareModal) plShareModal.classList.add('hidden');
-    });
-  }
+  if (plShareModal) plShareModal.addEventListener('click', (e) => { if (e.target === plShareModal) plShareModal.classList.add('hidden'); });
   if (plShareSave) {
     plShareSave.addEventListener('click', async () => {
       if (!activePlaylist) return;
@@ -1310,8 +1863,8 @@
       if (!activePlaylist) return;
       const isOwner = activePlaylist.isOwner !== false;
       const msg = isOwner
-        ? `Supprimer la playlist « ${activePlaylist.name} » ? (Les médias sont conservés.)`
-        : `Retirer la playlist partagée « ${activePlaylist.name} » ?`;
+        ? `Supprimer « ${activePlaylist.name} » ? (Les médias sont conservés.)`
+        : `Retirer « ${activePlaylist.name} » ?`;
       if (!confirm(msg)) return;
       const r = await fetch('/api/playlists/' + encodeURIComponent(activePlaylist.id), { method: 'DELETE' });
       if (r.ok) {
@@ -1328,6 +1881,11 @@
     plPlayBtn.addEventListener('click', () => {
       if (!activePlaylistItems.length) return;
       const first = activePlaylistItems[0];
+      const kind = kindOfPlaylist(activePlaylist);
+      if (kind === 'photo') {
+        openLightbox(first, activePlaylistItems, true);
+        return;
+      }
       const t = mediaTypeOf(first);
       if (t === 'video') location.href = `/watch/${first.id}?playlist=${encodeURIComponent(activePlaylist.id)}`;
       else if (t === 'audio') playAudioTrack(first, activePlaylistItems);
@@ -1343,103 +1901,35 @@
       else if (t === 'audio') {
         audioShuffle = true;
         playAudioTrack(rnd, activePlaylistItems);
-      } else openLightbox(rnd, activePlaylistItems);
+      } else openLightbox(rnd, activePlaylistItems, true);
     });
   }
 
-  // Modal playlist events
+  // Modal ajout playlist events
   if (plModalClose) plModalClose.addEventListener('click', closePlaylistModal);
-  if (plModal) {
-    plModal.addEventListener('click', (e) => {
-      if (e.target === plModal) closePlaylistModal();
-    });
-  }
+  if (plModal) plModal.addEventListener('click', (e) => { if (e.target === plModal) closePlaylistModal(); });
   if (plModalForm) {
     plModalForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const nm = (plModalNewName.value || '').trim();
       if (!nm) return;
+      const kind = inferKindFromIds(plModalTargetIds);
       const r = await fetch('/api/playlists', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: nm, items: plModalTargetIds }),
+        body: JSON.stringify({ name: nm, kind, items: plModalTargetIds }),
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) {
-        toast(d.error || 'Échec création playlist', true);
-        return;
-      }
+      if (!r.ok) { toast(d.error || 'Échec création playlist', true); return; }
       plModalNewName.value = '';
-      toast(`Ajouté à la nouvelle playlist « ${d.playlist.name} »`);
+      toast(`Ajouté à « ${d.playlist.name} »`);
       await loadPlaylists();
+      renderCollectionsStrip();
       renderPlaylistModalList();
     });
   }
 
-  // Multi-file upload (vidéos, musiques, photos)
-  const SUPPORTED_EXT_RE = /\.(mp4|mkv|webm|mov|m4v|avi|ts|flv|mp3|m4a|ogg|opus|wav|flac|jpg|jpeg|png|webp|gif)$/i;
-
-  function isSupportedUploadFile(file) {
-    if (!file) return false;
-    if (SUPPORTED_EXT_RE.test(file.name || '')) return true;
-    const t = String(file.type || '');
-    return t.startsWith('video/') || t.startsWith('audio/') || t.startsWith('image/');
-  }
-
-  function uploadSingleFile(file, labelPrefix) {
-    return new Promise((resolve) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', '/api/tube/upload');
-      xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name || 'media.mp4'));
-      xhr.upload.onprogress = (ev) => {
-        if (ev.lengthComputable && importBtn) {
-          const pct = Math.round((ev.loaded / ev.total) * 100);
-          importBtn.textContent = pct >= 100 ? `${labelPrefix} Traitement…` : `${labelPrefix} ${pct}%…`;
-        }
-      };
-      xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          resolve({ ok: true });
-        } else {
-          let msg = 'Échec de l’import.';
-          try {
-            const j = JSON.parse(xhr.responseText);
-            if (j && j.error) msg = j.error;
-          } catch {}
-          resolve({ ok: false, error: `${file.name} : ${msg}` });
-        }
-      };
-      xhr.onerror = () => resolve({ ok: false, error: `${file.name} : erreur réseau` });
-      xhr.send(file);
-    });
-  }
-
-  async function uploadFiles(fileList) {
-    const files = Array.from(fileList || []).filter(isSupportedUploadFile);
-    if (!files.length || !importBtn) return;
-    importBtn.disabled = true;
-    const errors = [];
-    for (let i = 0; i < files.length; i++) {
-      const prefix = files.length > 1 ? `Import ${i + 1}/${files.length}` : 'Import';
-      importBtn.textContent = `${prefix} 0%…`;
-      const res = await uploadSingleFile(files[i], prefix);
-      if (!res.ok) errors.push(res.error);
-    }
-    importBtn.disabled = false;
-    importBtn.textContent = '⬆ Importer';
-    if (importFile) importFile.value = '';
-    if (errors.length) alert(errors.join('\n'));
-    else toast(`${files.length} fichier${files.length > 1 ? 's' : ''} importé${files.length > 1 ? 's' : ''} et classé${files.length > 1 ? 's' : ''}`);
-    await load();
-  }
-
-  if (importBtn && importFile) {
-    importBtn.addEventListener('click', () => importFile.click());
-    importFile.addEventListener('change', () => {
-      if (importFile.files && importFile.files.length) uploadFiles(importFile.files);
-    });
-  }
-
+  // Bulk actions
   if (selectBtn) selectBtn.addEventListener('click', () => setSelectMode(!selectMode));
   if (selectCancelBtn) selectCancelBtn.addEventListener('click', () => setSelectMode(false));
   if (selectAllBtn) {
@@ -1451,11 +1941,8 @@
       render();
     });
   }
-  if (bulkPlaylistBtn) {
-    bulkPlaylistBtn.addEventListener('click', () => {
-      if (selectedIds.size) openPlaylistModal([...selectedIds]);
-    });
-  }
+  if (bulkPlaylistBtn) bulkPlaylistBtn.addEventListener('click', () => { if (selectedIds.size) openPlaylistModal([...selectedIds]); });
+  if (bulkArchiveBtn) bulkArchiveBtn.addEventListener('click', () => { if (selectedIds.size) openArchiveModal('export', 'selected'); });
   if (bulkTagBtn) {
     bulkTagBtn.addEventListener('click', async () => {
       if (!selectedIds.size) return;
@@ -1466,19 +1953,13 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'tag', ids: [...selectedIds], tag: raw.trim() }),
       });
-      if (r.ok) {
-        setSelectMode(false);
-        load();
-      }
+      if (r.ok) { setSelectMode(false); load(); }
     });
   }
   if (bulkShareBtn) {
     bulkShareBtn.addEventListener('click', () => {
       if (!selectedIds.size || !window.DownLLProfiles) return;
-      window.DownLLProfiles.openShareModal([...selectedIds], [], () => {
-        setSelectMode(false);
-        load();
-      });
+      window.DownLLProfiles.openShareModal([...selectedIds], [], () => { setSelectMode(false); load(); });
     });
   }
   if (bulkDeleteBtn) {
@@ -1490,13 +1971,11 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'delete', ids: [...selectedIds] }),
       });
-      if (r.ok) {
-        setSelectMode(false);
-        load();
-      }
+      if (r.ok) { setSelectMode(false); load(); }
     });
   }
 
+  // Drag & drop (fichiers, dossiers via webkitGetAsEntry, et archives)
   if (mainEl) {
     mainEl.addEventListener('dragover', (e) => {
       e.preventDefault();
@@ -1505,12 +1984,31 @@
     mainEl.addEventListener('dragleave', (e) => {
       if (!mainEl.contains(e.relatedTarget)) mainEl.classList.remove('yt-drop-active');
     });
-    mainEl.addEventListener('drop', (e) => {
+    mainEl.addEventListener('drop', async (e) => {
       e.preventDefault();
       mainEl.classList.remove('yt-drop-active');
-      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
-        uploadFiles(e.dataTransfer.files);
+      const dt = e.dataTransfer;
+      if (!dt) return;
+      // Cas dossier glissé-déposé
+      if (dt.items && dt.items.length && typeof dt.items[0].webkitGetAsEntry === 'function') {
+        const entries = Array.from(dt.items).map((it) => it.webkitGetAsEntry()).filter(Boolean);
+        const hasDir = entries.some((en) => en.isDirectory);
+        if (hasDir) {
+          const collected = [];
+          for (const en of entries) collected.push(...(await traverseEntry(en, '')));
+          await uploadFiles(collected, true);
+          return;
+        }
       }
+      const files = Array.from(dt.files || []);
+      if (!files.length) return;
+      const arcFile = files.find((f) => ARCHIVE_EXT_RE.test(f.name || ''));
+      if (arcFile && files.length === 1) {
+        openArchiveModal('import');
+        importArchiveFile(arcFile, '', true);
+        return;
+      }
+      await uploadFiles(files, false);
     });
   }
 
@@ -1542,15 +2040,12 @@
       search.focus();
     });
   }
-  if (searchBack) {
-    searchBack.addEventListener('click', () => {
-      document.body.classList.remove('search-open');
-    });
-  }
+  if (searchBack) searchBack.addEventListener('click', () => document.body.classList.remove('search-open'));
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeSidebar();
       closePlaylistModal();
+      closeArchiveModal();
       closeLightbox();
       if (plShareModal) plShareModal.classList.add('hidden');
       document.body.classList.remove('search-open');
@@ -1564,6 +2059,11 @@
     .then((r) => (r.ok ? r.json() : null))
     .then((d) => {
       if (d && d.auth && logoutBtn) logoutBtn.classList.remove('hidden');
+      if (d && d.archives) {
+        archiveCaps = d.archives;
+        populateFormatSelect(arcExportFormat);
+        populateFormatSelect(arcRepackFormat);
+      }
       if (d && bnavDlBadge && d.active > 0) {
         bnavDlBadge.textContent = String(d.active);
         bnavDlBadge.classList.remove('hidden');
@@ -1590,5 +2090,6 @@
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) load();
   });
+  loadArchiveCapabilities();
   load();
 })();

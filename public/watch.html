@@ -745,7 +745,8 @@
                 });
                 var nm = document.createElement('span');
                 nm.style.flex = '1';
-                nm.textContent = pl.name;
+                var kIcon = pl.kind === 'photo' ? '🖼 ' : pl.kind === 'audio' ? '🎵 ' : pl.kind === 'video' ? '🎬 ' : '📋 ';
+                nm.textContent = kIcon + pl.name;
                 var cnt = document.createElement('span');
                 cnt.className = 'yt-side-pl-count';
                 cnt.textContent = String(pl.itemCount != null ? pl.itemCount : (pl.items || []).length);

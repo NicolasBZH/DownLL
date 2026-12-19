@@ -9,9 +9,11 @@ Site de téléchargement vidéo (**MP4**) basé sur [yt-dlp](https://github.com/
   et dans l'interface sombre façon YouTube (`/tube`) : classement automatique
   (`✨ Auto-trier` par catégorie, source, mois et tags suggérés), tri avancé
   (date, titre, durée, taille), regroupement (type, catégorie, mois, source),
-  **playlists** (lecture enchaînée, réorganisation, partage inter-profils),
-  visionneuse photo (**Lightbox**), mini-lecteur **audio** persistant, lecteur
-  vidéo personnalisé compatible mobile (double-tap `±10s`, appui long `2×`,
+  **playlists / dossiers typés** (playlists vidéo, playlists musique, albums
+  photo avec diaporama, partage inter-profils), visionneuse photo (**Lightbox**),
+  mini-lecteur **audio** persistant, **import de dossiers** et **archives**
+  (dé-archivage et re-archivage **ZIP**, **TAR**, **TAR.GZ**, **7Z**, **RAR**
+  selon les outils installés), lecteur vidéo personnalisé compatible mobile (double-tap `±10s`, appui long `2×`,
   verrouillage d'écran, minuteur, aperçu storyboard, sous-titres `.vtt`/`.srt`),
   favoris, tags/collections, extraction **MP3**, découpe **Clip**, sélection
   multiple et import multi-fichiers par glisser-déposer (`.mp4`, `.mkv`, `.webm`,

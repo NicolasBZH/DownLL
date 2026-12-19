@@ -59,10 +59,32 @@
         </a>
         <div class="yt-side-sep"></div>
         <div class="yt-side-section-head">
-          <span>Playlists</span>
+          <span>Playlists &amp; Dossiers</span>
           <button id="ytNewPlaylistBtn" class="yt-side-add-btn" type="button" title="Créer une playlist" aria-label="Créer une playlist">+</button>
         </div>
-        <div id="ytSidebarPlaylists" class="yt-side-playlists"></div>
+        <div id="ytSidebarPlaylists" class="yt-side-playlists">
+          <div class="yt-side-subhead">
+            <span>🎬 Vidéos</span>
+            <button class="yt-side-add-btn yt-side-add-sm" type="button" data-pl-kind="video" title="Nouvelle playlist vidéo">+</button>
+          </div>
+          <div id="ytPlListVideo" class="yt-side-pl-group"></div>
+          <div class="yt-side-subhead">
+            <span>🎵 Musiques</span>
+            <button class="yt-side-add-btn yt-side-add-sm" type="button" data-pl-kind="audio" title="Nouvelle playlist musique">+</button>
+          </div>
+          <div id="ytPlListAudio" class="yt-side-pl-group"></div>
+          <div class="yt-side-subhead">
+            <span>🖼 Photos</span>
+            <button class="yt-side-add-btn yt-side-add-sm" type="button" data-pl-kind="photo" title="Nouvel album / dossier photo">+</button>
+          </div>
+          <div id="ytPlListPhoto" class="yt-side-pl-group"></div>
+          <div id="ytPlMixedWrap" class="hidden">
+            <div class="yt-side-subhead">
+              <span>📋 Mixtes</span>
+            </div>
+            <div id="ytPlListMixed" class="yt-side-pl-group"></div>
+          </div>
+        </div>
       </nav>
       <div id="ytSidebarBg" class="yt-sidebar-bg hidden"></div>
 
@@ -95,12 +117,16 @@
               <option value="category">Par catégorie</option>
               <option value="month">Par mois</option>
               <option value="source">Par source</option>
+              <option value="folder">Par dossier</option>
             </select>
           </div>
           <div class="yt-toolbar-right">
             <span id="ytUsage" class="yt-usage"></span>
             <button id="ytAutoOrgBtn" class="yt-btn" type="button" title="Classer automatiquement les médias">✨ Auto-trier</button>
             <button id="ytSelectBtn" class="yt-btn" type="button" title="Sélection multiple">☑ Sélectionner</button>
+            <button id="ytArchiveBtn" class="yt-btn" type="button" title="Importer, exporter ou convertir une archive (ZIP, RAR, 7Z, TAR…)">📦 Archive</button>
+            <button id="ytImportFolderBtn" class="yt-btn" type="button" title="Importer un dossier entier">📁 Dossier</button>
+            <input id="ytImportFolder" type="file" webkitdirectory directory multiple class="hidden" />
             <button id="ytImportBtn" class="yt-btn" type="button" title="Importer des vidéos, photos ou musiques">⬆ Importer</button>
             <input id="ytImportFile" type="file" multiple accept="video/*,audio/*,image/*,.mp4,.mkv,.webm,.mov,.m4v,.avi,.ts,.flv,.mp3,.m4a,.ogg,.opus,.wav,.flac,.jpg,.jpeg,.png,.webp,.gif" class="hidden" />
           </div>
@@ -117,6 +143,7 @@
           <div class="yt-pl-actions">
             <button id="ytPlPlay" class="yt-btn yt-btn-primary" type="button">▶ Tout lire</button>
             <button id="ytPlShuffle" class="yt-btn" type="button">🔀 Aléatoire</button>
+            <button id="ytPlArchive" class="yt-btn" type="button">📦 Archiver</button>
             <button id="ytPlRename" class="yt-btn" type="button">Renommer</button>
             <button id="ytPlShare" class="yt-btn" type="button">👥 Partager</button>
             <button id="ytPlDelete" class="yt-btn yt-btn-danger" type="button">Supprimer</button>
@@ -129,12 +156,15 @@
           <div class="yt-select-actions">
             <button id="ytSelectAll" class="yt-btn" type="button">Tout</button>
             <button id="ytBulkPlaylist" class="yt-btn" type="button">📋 + Playlist</button>
+            <button id="ytBulkArchive" class="yt-btn" type="button">📦 Archiver</button>
             <button id="ytBulkTag" class="yt-btn" type="button">+ Tag</button>
             <button id="ytBulkShare" class="yt-btn" type="button">👥 Partager</button>
             <button id="ytBulkDelete" class="yt-btn yt-btn-danger" type="button">Supprimer</button>
             <button id="ytSelectCancel" class="yt-btn" type="button">Fermer</button>
           </div>
         </div>
+
+        <section id="ytCollectionsStrip" class="yt-col-strip hidden" aria-label="Albums et playlists"></section>
 
         <div id="ytGrid" class="yt-grid" aria-live="polite"></div>
 
@@ -178,6 +208,81 @@
       </div>
     </div>
 
+    <!-- Modal Archives : Import/Extraction, Export & Re-archivage -->
+    <div id="ytArchiveModal" class="yt-modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="ytArcModalTitle">
+      <div class="yt-modal">
+        <div class="yt-modal-head">
+          <h3 id="ytArcModalTitle" class="yt-modal-title">📦 Archives</h3>
+          <button id="ytArcClose" class="yt-icon-btn" type="button" aria-label="Fermer">✕</button>
+        </div>
+        <div class="yt-arc-tabs" role="tablist">
+          <button id="ytArcTabImportBtn" class="yt-arc-tab active" type="button" role="tab" aria-selected="true">Dé-archiver / Importer</button>
+          <button id="ytArcTabExportBtn" class="yt-arc-tab" type="button" role="tab" aria-selected="false">Re-archiver / Exporter</button>
+        </div>
+
+        <div id="ytArcTabImport" class="yt-arc-panel">
+          <p class="yt-arc-help">Importe une archive (<strong>ZIP, RAR, 7Z, TAR, TAR.GZ, CBZ, CBR</strong>) : les médias sont rangés automatiquement dans vidéos / musique / photos.</p>
+          <label class="yt-arc-label">Fichier archive
+            <input id="ytArcImportFile" type="file" accept=".zip,.rar,.7z,.tar,.gz,.tgz,.bz2,.xz,.cbz,.cbr" class="yt-modal-input" />
+          </label>
+          <label class="yt-arc-label">Mot de passe (optionnel)
+            <input id="ytArcImportPw" type="password" placeholder="Si l’archive est chiffrée" class="yt-modal-input" />
+          </label>
+          <label class="yt-pl-modal-row">
+            <input id="ytArcCreatePl" type="checkbox" checked />
+            <span>Créer des playlists / dossiers automatiquement</span>
+          </label>
+          <div id="ytArcStatus" class="yt-arc-status hidden"></div>
+          <div class="yt-modal-actions">
+            <button id="ytArcImportGo" class="yt-btn yt-btn-primary" type="button">Extraire et importer</button>
+          </div>
+        </div>
+
+        <div id="ytArcTabExport" class="yt-arc-panel hidden">
+          <div class="yt-arc-subhead">Exporter depuis DownLL Tube</div>
+          <label class="yt-arc-label">Source
+            <select id="ytArcExportSource" class="yt-modal-input">
+              <option value="all">Toute la bibliothèque</option>
+              <option value="photo">Toutes les photos</option>
+              <option value="audio">Toutes les musiques</option>
+              <option value="video">Toutes les vidéos</option>
+              <option value="selected">Sélection active</option>
+              <option value="playlist">Playlist / dossier actif</option>
+            </select>
+          </label>
+          <div class="yt-arc-row">
+            <label class="yt-arc-label" style="flex:1">Nom du fichier
+              <input id="ytArcExportName" type="text" placeholder="downll-media" class="yt-modal-input" />
+            </label>
+            <label class="yt-arc-label" style="width:130px">Format
+              <select id="ytArcExportFormat" class="yt-modal-input"></select>
+            </label>
+          </div>
+          <div class="yt-modal-actions">
+            <button id="ytArcExportGo" class="yt-btn yt-btn-primary" type="button">Créer et télécharger</button>
+          </div>
+
+          <div class="yt-arc-sep"></div>
+          <div class="yt-arc-subhead">Convertir / Re-archiver un fichier</div>
+          <label class="yt-arc-label">Archive source
+            <input id="ytArcRepackFile" type="file" accept=".zip,.rar,.7z,.tar,.gz,.tgz,.bz2,.xz,.cbz,.cbr" class="yt-modal-input" />
+          </label>
+          <div class="yt-arc-row">
+            <label class="yt-arc-label" style="flex:1">Mot de passe (si chiffrée)
+              <input id="ytArcRepackPw" type="password" placeholder="Optionnel" class="yt-modal-input" />
+            </label>
+            <label class="yt-arc-label" style="width:130px">Vers format
+              <select id="ytArcRepackFormat" class="yt-modal-input"></select>
+            </label>
+          </div>
+          <p id="ytArcCapNote" class="yt-arc-note"></p>
+          <div class="yt-modal-actions">
+            <button id="ytArcRepackGo" class="yt-btn yt-btn-primary" type="button">Convertir et télécharger</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Visionneuse Photo (Lightbox) -->
     <div id="ytLightbox" class="yt-lightbox hidden" role="dialog" aria-modal="true" aria-label="Visionneuse photo">
       <div class="yt-lb-top">
@@ -186,6 +291,7 @@
           <div id="ytLbMeta" class="yt-lb-meta"></div>
         </div>
         <div class="yt-lb-actions">
+          <button id="ytLbSlideshow" class="yt-icon-btn" type="button" title="Diaporama">▶</button>
           <button id="ytLbZoom" class="yt-icon-btn" type="button" title="Zoom">🔍</button>
           <button id="ytLbFav" class="yt-icon-btn" type="button" title="Favori">☆</button>
           <button id="ytLbPlaylist" class="yt-icon-btn" type="button" title="Ajouter à une playlist">📋</button>

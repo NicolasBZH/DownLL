@@ -79,6 +79,9 @@ function checkUiAndPlayerAssets() {
     'id="ytSelectBar"', 'id="ytBulkShare"', 'id="ytGroupBy"', 'id="ytAutoOrgBtn"',
     'id="ytNewPlaylistBtn"', 'id="ytBulkPlaylist"', 'id="ytLightbox"',
     'id="ytAudioBar"', 'id="ytPlaylistHeader"', 'id="ytPlaylistModal"',
+    'id="ytImportFolderBtn"', 'id="ytImportFolder"', 'id="ytArchiveBtn"',
+    'id="ytArchiveModal"', 'id="ytPlArchive"', 'id="ytBulkArchive"',
+    'id="ytCollectionsStrip"', 'id="ytLbSlideshow"',
   ]) {
     assert.ok(tubeHtml.includes(needle), `tube.html manque ${needle}`);
   }
@@ -119,7 +122,7 @@ function checkUiAndPlayerAssets() {
   );
 
   const swJs = fs.readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');
-  assert.ok(swJs.includes('downll-v28') && swJs.includes("'/profile-ui.js'"), 'sw.js doit mettre à jour le cache');
+  assert.ok(swJs.includes('downll-v29') && swJs.includes("'/profile-ui.js'"), 'sw.js doit mettre à jour le cache');
 
   const sdJs = fs.readFileSync(path.join(ROOT, 'lib', 'browser.js'), 'utf8');
   assert.ok(
@@ -228,7 +231,69 @@ function checkBrowserUtils() {
   assert.strictEqual(mo.autoClassify({ mediaType: 'video', title: 'Fast clip', duration: 30 }).category, 'Shorts');
   assert.strictEqual(mo.autoClassify({ mediaType: 'video', title: 'Minecraft gameplay', duration: 600 }).category, 'Gaming');
   assert.strictEqual(mo.autoClassify({ mediaType: 'video', title: 'Comment installer Docker', duration: 400 }).category, 'Tutoriels');
-  console.log('[3/7] Utilitaires navigateur & media-organizer OK');
+  console.log('[3/8] Utilitaires navigateur & media-organizer OK');
+}
+
+async function checkArchivesModule() {
+  const arc = require('../lib/archives');
+  assert.strictEqual(arc.isArchiveFileName('pack.zip'), true);
+  assert.strictEqual(arc.isArchiveFileName('album.rar'), true);
+  assert.strictEqual(arc.isArchiveFileName('backup.tar.gz'), true);
+  assert.strictEqual(arc.isArchiveFileName('video.mp4'), false);
+  assert.strictEqual(arc.sanitizeArchiveRelPath('../../etc/passwd'), null);
+  assert.strictEqual(arc.sanitizeArchiveRelPath('C:\\photos\\img.jpg'), 'photos/img.jpg');
+  assert.strictEqual(arc.sanitizeArchiveRelPath('/music/song.mp3'), 'music/song.mp3');
+
+  const caps = arc.getCapabilities();
+  assert.ok(caps.create.includes('zip') && caps.create.includes('tar.gz') && caps.create.includes('tar'));
+  assert.ok(caps.extract.includes('zip') && caps.extract.includes('tar.gz') && caps.extract.includes('tar'));
+
+  const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'downll-test-arc-'));
+  try {
+    const srcA = path.join(tmpBase, 'note.txt');
+    const srcB = path.join(tmpBase, 'bin.jpg');
+    const contentA = Buffer.from('Bonjour DownLL UTF-8 éàç !'.repeat(40), 'utf8');
+    const contentB = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9]);
+    fs.writeFileSync(srcA, contentA);
+    fs.writeFileSync(srcB, contentB);
+    const entries = [
+      { absPath: srcA, archiveName: 'docs/note.txt' },
+      { absPath: srcB, archiveName: 'photos/été.jpg' },
+    ];
+
+    // Roundtrip ZIP (Deflate + Store + Data Descriptor)
+    const zipPath = path.join(tmpBase, 'test.zip');
+    await arc.createZipFile(entries, zipPath);
+    const zipOut = path.join(tmpBase, 'zip_out');
+    const zExt = await arc.extractArchive(zipPath, zipOut);
+    assert.strictEqual(zExt.files.length, 2);
+    assert.deepStrictEqual(fs.readFileSync(path.join(zipOut, 'docs', 'note.txt')), contentA);
+    assert.deepStrictEqual(fs.readFileSync(path.join(zipOut, 'photos', 'été.jpg')), contentB);
+
+    // Roundtrip TAR & TAR.GZ
+    const tarPath = path.join(tmpBase, 'test.tar');
+    await arc.createTarFile(entries, tarPath, false);
+    const tarOut = path.join(tmpBase, 'tar_out');
+    const tExt = await arc.extractArchive(tarPath, tarOut);
+    assert.strictEqual(tExt.files.length, 2);
+    assert.deepStrictEqual(fs.readFileSync(path.join(tarOut, 'docs', 'note.txt')), contentA);
+
+    const tgzPath = path.join(tmpBase, 'test.tar.gz');
+    await arc.createTarFile(entries, tgzPath, true);
+    const tgzOut = path.join(tmpBase, 'tgz_out');
+    const gExt = await arc.extractArchive(tgzPath, tgzOut);
+    assert.strictEqual(gExt.files.length, 2);
+    assert.deepStrictEqual(fs.readFileSync(path.join(tgzOut, 'photos', 'été.jpg')), contentB);
+
+    // Repack ZIP -> TAR.GZ
+    const rpk = await arc.repackArchive(zipPath, path.join(tmpBase, 'rpk'), 'tar.gz');
+    assert.strictEqual(rpk.fileCount, 2);
+    assert.strictEqual(rpk.ext, 'tar.gz');
+    assert.ok(fs.existsSync(rpk.outPath) && rpk.size > 0);
+  } finally {
+    fs.rmSync(tmpBase, { recursive: true, force: true });
+  }
+  console.log('[4/8] Module archives (ZIP/TAR/TAR.GZ, zip-slip, repack) OK');
 }
 
 // ---------------------------------------------------------------------------
@@ -1060,7 +1125,109 @@ async function testMultiMediaAndPlaylists() {
     assert.strictEqual((await req(PORT, `/api/playlists/${plId}`, { method: 'DELETE', headers: { Cookie: authCookie } })).status, 200);
     assert.strictEqual((await req(PORT, '/api/playlists', { headers: { Cookie: authCookie } })).json.playlists.length, 0);
 
-    console.log('[7/7] Multi-médias (photos/musique), Auto-organisation & Playlists OK');
+    // 5. Upload avec X-Folder-Path + dossiers/playlists typés (photo/audio/video) + coverUrl
+    r = await req(PORT, '/api/tube/upload', {
+      method: 'POST',
+      headers: {
+        Cookie: authCookie,
+        'X-File-Name': 'Plage.jpg',
+        'X-Folder-Path': encodeURIComponent('Vacances 2026'),
+      },
+      body: jpgBuf,
+    });
+    assert.strictEqual(r.status, 201);
+    const plage = r.json.video;
+    assert.strictEqual(plage.folder, 'Vacances 2026');
+
+    r = await req(PORT, '/api/playlists', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { name: 'Album Vacances', kind: 'photo', items: [plage.id] },
+    });
+    assert.strictEqual(r.status, 201);
+    assert.strictEqual(r.json.playlist.kind, 'photo');
+    assert.strictEqual(r.json.playlist.coverUrl, `/api/tube/thumb/${plage.id}`);
+
+    // 6. Archives API : capabilities, import-archive (ZIP multi-dossiers), create & repack
+    const capsRes = await req(PORT, '/api/archives/capabilities', { headers: { Cookie: authCookie } });
+    assert.strictEqual(capsRes.status, 200);
+    assert.ok(capsRes.json.create.includes('zip') && capsRes.json.create.includes('tar.gz'));
+
+    const arc = require('../lib/archives');
+    const arcTmp = path.join(tmpBase, 'arc_fixture');
+    fs.mkdirSync(arcTmp, { recursive: true });
+    const fPhoto = path.join(arcTmp, 'sunset.jpg');
+    const fMusic = path.join(arcTmp, 'chill.mp3');
+    const fVideo = path.join(arcTmp, 'clip.mp4');
+    fs.writeFileSync(fPhoto, jpgBuf);
+    fs.writeFileSync(fMusic, Buffer.alloc(1024, 0x77));
+    fs.writeFileSync(fVideo, Buffer.alloc(1024, 0x88));
+    const sampleZip = path.join(arcTmp, 'bundle.zip');
+    await arc.createZipFile([
+      { absPath: fPhoto, archiveName: 'MesPhotos/sunset.jpg' },
+      { absPath: fMusic, archiveName: 'MaMusique/chill.mp3' },
+      { absPath: fVideo, archiveName: 'MesVideos/clip.mp4' },
+    ], sampleZip);
+
+    const impRes = await req(PORT, '/api/tube/import-archive', {
+      method: 'POST',
+      headers: {
+        Cookie: authCookie,
+        'X-File-Name': 'bundle.zip',
+        'X-Create-Playlist': '1',
+      },
+      body: fs.readFileSync(sampleZip),
+    });
+    assert.strictEqual(impRes.status, 201);
+    assert.strictEqual(impRes.json.importedCount, 3);
+    assert.strictEqual(impRes.json.playlists.length, 3);
+    assert.ok(impRes.json.playlists.some((p) => p.name === 'MesPhotos' && p.kind === 'photo'));
+    assert.ok(impRes.json.playlists.some((p) => p.name === 'MaMusique' && p.kind === 'audio'));
+    assert.ok(impRes.json.playlists.some((p) => p.name === 'MesVideos' && p.kind === 'video'));
+    assert.ok(fs.existsSync(path.join(mediaDir, 'photos', 'sunset.jpg')));
+    assert.ok(fs.existsSync(path.join(mediaDir, 'music', 'chill.mp3')));
+
+    // Export ZIP depuis la playlist photo
+    const photoPl = impRes.json.playlists.find((p) => p.kind === 'photo');
+    const expZipRes = await req(PORT, '/api/archives/create', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { playlistId: photoPl.id, format: 'zip', name: 'export-photos' },
+    });
+    assert.strictEqual(expZipRes.status, 200);
+    assert.ok(expZipRes.body.length > 50);
+
+    // Export TAR.GZ depuis la liste des médias importés
+    const expTgzRes = await req(PORT, '/api/archives/create', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { ids: impRes.json.videos.map((v) => v.id), format: 'tar.gz', name: 'export-all' },
+    });
+    assert.strictEqual(expTgzRes.status, 200);
+    const savedTgz = path.join(arcTmp, 'exported.tar.gz');
+    fs.writeFileSync(savedTgz, expTgzRes.body);
+    const verifyTgz = await arc.extractArchive(savedTgz, path.join(arcTmp, 'verify_tgz'));
+    assert.strictEqual(verifyTgz.files.length, 3);
+
+    // Repack ZIP -> TAR.GZ -> ZIP
+    const rpkTgz = await req(PORT, '/api/archives/repack', {
+      method: 'POST',
+      headers: { Cookie: authCookie, 'X-File-Name': 'bundle.zip', 'X-Target-Format': 'tar.gz' },
+      body: fs.readFileSync(sampleZip),
+    });
+    assert.strictEqual(rpkTgz.status, 200);
+    const rpkZip = await req(PORT, '/api/archives/repack', {
+      method: 'POST',
+      headers: { Cookie: authCookie, 'X-File-Name': 'bundle.tar.gz', 'X-Target-Format': 'zip' },
+      body: rpkTgz.body,
+    });
+    assert.strictEqual(rpkZip.status, 200);
+    const savedRpkZip = path.join(arcTmp, 'repacked.zip');
+    fs.writeFileSync(savedRpkZip, rpkZip.body);
+    const verifyRpk = await arc.extractArchive(savedRpkZip, path.join(arcTmp, 'verify_rpk'));
+    assert.strictEqual(verifyRpk.files.length, 3);
+
+    console.log('[8/8] Multi-médias, Dossiers typés, Import/Export/Repack Archives OK');
   } finally {
     await stopServer(child);
     fs.rmSync(tmpBase, { recursive: true, force: true });
@@ -1071,6 +1238,7 @@ async function testMultiMediaAndPlaylists() {
   checkSyntax();
   checkUiAndPlayerAssets();
   checkBrowserUtils();
+  await checkArchivesModule();
   await testTubeAndQuota();
   await testTorBatchAndAuth();
   await testDefaultPinAndProfiles();

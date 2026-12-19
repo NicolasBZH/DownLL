@@ -10,7 +10,7 @@ FROM node:20-bookworm-slim
 # Ce binaire n'est qu'un socle : l'entrypoint le rafraîchit au démarrage
 # (BuildKit met les téléchargements en cache -> impossible de s'y fier seul).
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends python3 python3-pip ffmpeg ca-certificates curl \
+  && apt-get install -y --no-install-recommends python3 python3-pip ffmpeg 7zip libarchive-tools ca-certificates curl \
   && curl -L https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/yt-dlp \
        -o /usr/local/bin/yt-dlp \
   && chmod a+rx /usr/local/bin/yt-dlp \

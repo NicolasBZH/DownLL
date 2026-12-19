@@ -20,9 +20,9 @@ if [[ $EUID -ne 0 ]]; then
   exit 1
 fi
 
-echo "==> 1/7  Dépendances système (ffmpeg, python3, pip)…"
+echo "==> 1/7  Dépendances système (ffmpeg, python3, pip, 7zip, libarchive-tools)…"
 apt-get update
-apt-get install -y --no-install-recommends ffmpeg python3 python3-pip ca-certificates curl
+apt-get install -y --no-install-recommends ffmpeg python3 python3-pip 7zip libarchive-tools ca-certificates curl
 
 echo "==> 2/7  Node.js >= 18…"
 need_node=1
