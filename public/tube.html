@@ -99,6 +99,7 @@
             <button class="yt-chip" type="button" data-filter="recent">Récentes</button>
             <button class="yt-chip" type="button" data-filter="unwatched">Non vues</button>
             <button class="yt-chip" type="button" data-filter="favorites">★ Favoris</button>
+            <button class="yt-chip" type="button" data-filter="encrypted">🔒 Chiffrés</button>
             <button class="yt-chip" type="button" data-filter="shared">👥 Partagées</button>
             <div id="ytTagChips" class="yt-tag-chips"></div>
             <select id="ytSort" class="yt-select" aria-label="Trier les médias">
@@ -123,6 +124,7 @@
           <div class="yt-toolbar-right">
             <span id="ytUsage" class="yt-usage"></span>
             <button id="ytAutoOrgBtn" class="yt-btn" type="button" title="Classer automatiquement les médias">✨ Auto-trier</button>
+            <button id="ytVaultBtn" class="yt-btn yt-vault-btn" type="button" title="Coffre-fort de chiffrement">🔒 Coffre</button>
             <button id="ytSelectBtn" class="yt-btn" type="button" title="Sélection multiple">☑ Sélectionner</button>
             <button id="ytArchiveBtn" class="yt-btn" type="button" title="Importer, exporter ou convertir une archive (ZIP, RAR, 7Z, TAR…)">📦 Archive</button>
             <button id="ytImportFolderBtn" class="yt-btn" type="button" title="Importer un dossier entier">📁 Dossier</button>
@@ -143,6 +145,8 @@
           <div class="yt-pl-actions">
             <button id="ytPlPlay" class="yt-btn yt-btn-primary" type="button">▶ Tout lire</button>
             <button id="ytPlShuffle" class="yt-btn" type="button">🔀 Aléatoire</button>
+            <button id="ytPlEncrypt" class="yt-btn" type="button" title="Chiffrer les médias de ce dossier">🔒 Chiffrer</button>
+            <button id="ytPlDecrypt" class="yt-btn" type="button" title="Déchiffrer les médias de ce dossier">🔓 Déchiffrer</button>
             <button id="ytPlArchive" class="yt-btn" type="button">📦 Archiver</button>
             <button id="ytPlRename" class="yt-btn" type="button">Renommer</button>
             <button id="ytPlShare" class="yt-btn" type="button">👥 Partager</button>
@@ -156,6 +160,8 @@
           <div class="yt-select-actions">
             <button id="ytSelectAll" class="yt-btn" type="button">Tout</button>
             <button id="ytBulkPlaylist" class="yt-btn" type="button">📋 + Playlist</button>
+            <button id="ytBulkEncrypt" class="yt-btn" type="button">🔒 Chiffrer</button>
+            <button id="ytBulkDecrypt" class="yt-btn" type="button">🔓 Déchiffrer</button>
             <button id="ytBulkArchive" class="yt-btn" type="button">📦 Archiver</button>
             <button id="ytBulkTag" class="yt-btn" type="button">+ Tag</button>
             <button id="ytBulkShare" class="yt-btn" type="button">👥 Partager</button>
@@ -221,9 +227,9 @@
         </div>
 
         <div id="ytArcTabImport" class="yt-arc-panel">
-          <p class="yt-arc-help">Importe une archive (<strong>ZIP, RAR, 7Z, TAR, TAR.GZ, CBZ, CBR</strong>) : les médias sont rangés automatiquement dans vidéos / musique / photos.</p>
+          <p class="yt-arc-help">Importe une archive (<strong>ZIP, RAR, 7Z, TAR, TAR.GZ, CBZ, CBR, DLENC</strong>) : les médias sont rangés automatiquement dans vidéos / musique / photos.</p>
           <label class="yt-arc-label">Fichier archive
-            <input id="ytArcImportFile" type="file" accept=".zip,.rar,.7z,.tar,.gz,.tgz,.bz2,.xz,.cbz,.cbr" class="yt-modal-input" />
+            <input id="ytArcImportFile" type="file" accept=".zip,.rar,.7z,.tar,.gz,.tgz,.bz2,.xz,.cbz,.cbr,.dlenc" class="yt-modal-input" />
           </label>
           <label class="yt-arc-label">Mot de passe (optionnel)
             <input id="ytArcImportPw" type="password" placeholder="Si l’archive est chiffrée" class="yt-modal-input" />
@@ -254,10 +260,13 @@
             <label class="yt-arc-label" style="flex:1">Nom du fichier
               <input id="ytArcExportName" type="text" placeholder="downll-media" class="yt-modal-input" />
             </label>
-            <label class="yt-arc-label" style="width:130px">Format
+            <label class="yt-arc-label" style="width:150px">Format
               <select id="ytArcExportFormat" class="yt-modal-input"></select>
             </label>
           </div>
+          <label class="yt-arc-label">Mot de passe (requis pour .dlenc, optionnel ZIP/7Z)
+            <input id="ytArcExportPw" type="password" placeholder="Laisser vide pour ne pas chiffrer" class="yt-modal-input" />
+          </label>
           <div class="yt-modal-actions">
             <button id="ytArcExportGo" class="yt-btn yt-btn-primary" type="button">Créer et télécharger</button>
           </div>
@@ -265,21 +274,35 @@
           <div class="yt-arc-sep"></div>
           <div class="yt-arc-subhead">Convertir / Re-archiver un fichier</div>
           <label class="yt-arc-label">Archive source
-            <input id="ytArcRepackFile" type="file" accept=".zip,.rar,.7z,.tar,.gz,.tgz,.bz2,.xz,.cbz,.cbr" class="yt-modal-input" />
+            <input id="ytArcRepackFile" type="file" accept=".zip,.rar,.7z,.tar,.gz,.tgz,.bz2,.xz,.cbz,.cbr,.dlenc" class="yt-modal-input" />
           </label>
           <div class="yt-arc-row">
-            <label class="yt-arc-label" style="flex:1">Mot de passe (si chiffrée)
-              <input id="ytArcRepackPw" type="password" placeholder="Optionnel" class="yt-modal-input" />
+            <label class="yt-arc-label" style="flex:1">Mot de passe source
+              <input id="ytArcRepackPw" type="password" placeholder="Si archive chiffrée" class="yt-modal-input" />
             </label>
-            <label class="yt-arc-label" style="width:130px">Vers format
+            <label class="yt-arc-label" style="width:150px">Vers format
               <select id="ytArcRepackFormat" class="yt-modal-input"></select>
             </label>
           </div>
+          <label class="yt-arc-label">Mot de passe de sortie (requis pour .dlenc)
+            <input id="ytArcRepackOutPw" type="password" placeholder="Optionnel" class="yt-modal-input" />
+          </label>
           <p id="ytArcCapNote" class="yt-arc-note"></p>
           <div class="yt-modal-actions">
             <button id="ytArcRepackGo" class="yt-btn yt-btn-primary" type="button">Convertir et télécharger</button>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- Modal Coffre-fort de chiffrement -->
+    <div id="ytVaultModal" class="yt-modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="ytVaultTitle">
+      <div class="yt-modal">
+        <div class="yt-modal-head">
+          <h3 id="ytVaultTitle" class="yt-modal-title">🔒 Coffre-fort chiffré</h3>
+          <button id="ytVaultClose" class="yt-icon-btn" type="button" aria-label="Fermer">✕</button>
+        </div>
+        <div id="ytVaultBody" class="yt-arc-panel"></div>
       </div>
     </div>
 

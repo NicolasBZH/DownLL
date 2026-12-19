@@ -22,6 +22,7 @@ const auth = require('./lib/auth');
 const { createProfileStore } = require('./lib/profiles');
 const { createPlaylistStore } = require('./lib/playlists');
 const archives = require('./lib/archives');
+const vault = require('./lib/vault');
 const {
   VIDEO_EXTS,
   AUDIO_EXTS,
@@ -116,6 +117,7 @@ fs.mkdirSync(TMP_DIR, { recursive: true });
 if (TUBE_ENABLED) fs.mkdirSync(MEDIA_DIR, { recursive: true });
 const profileStore = createProfileStore(MEDIA_DIR, process.env.AUTH_SECRET || '');
 const playlistStore = createPlaylistStore(MEDIA_DIR);
+const vaultStore = vault.createVaultStore(MEDIA_DIR);
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -681,15 +683,76 @@ function sanitizeSharedWith(raw, ownerId = 'default') {
 async function removeVideoFiles(v) {
   if (!v) return;
   playlistStore.removeItemFromAll(v.id);
+  const plainPath = v.filePath ? v.filePath.replace(/\.enc$/i, '') : null;
+  const thumbPath = v.thumb && v.mediaType !== 'photo' ? path.join(MEDIA_DIR, v.thumb) : null;
   const files = [
     v.filePath,
-    v.thumb && v.mediaType !== 'photo' && path.join(MEDIA_DIR, v.thumb),
+    plainPath && `${plainPath}.enc`,
+    thumbPath,
+    thumbPath && `${thumbPath}.enc`,
     metaPathFor(v.id),
     storyPathFor(v.id),
     storyMetaPathFor(v.id),
     ...(v.subs || []).map((s) => s && s.file && path.join(MEDIA_DIR, s.file)),
   ];
   await Promise.all(files.filter(Boolean).map((p) => fsp.rm(p, { force: true }).catch(() => {})));
+}
+
+async function encryptMediaItem(v, key) {
+  if (!v || v.encrypted) return false;
+  const encPath = `${v.filePath}.enc`;
+  const { plainSize } = await vault.encryptFile(v.filePath, encPath, key);
+  await fsp.rm(v.filePath, { force: true }).catch(() => {});
+  v.filePath = encPath;
+  v.encrypted = true;
+  v.size = plainSize;
+
+  if (v.thumb && v.mediaType !== 'photo') {
+    const thumbPath = path.join(MEDIA_DIR, v.thumb);
+    if (fs.existsSync(thumbPath)) {
+      await vault.encryptFile(thumbPath, `${thumbPath}.enc`, key);
+      await fsp.rm(thumbPath, { force: true }).catch(() => {});
+      v.thumbEncrypted = true;
+    }
+  }
+  await fsp.rm(storyPathFor(v.id), { force: true }).catch(() => {});
+  await fsp.rm(storyMetaPathFor(v.id), { force: true }).catch(() => {});
+  await saveVideoMeta(v);
+  return true;
+}
+
+async function decryptMediaItem(v, key) {
+  if (!v || !v.encrypted) return false;
+  const plainPath = v.filePath.replace(/\.enc$/i, '');
+  const { plainSize } = await vault.decryptFile(v.filePath, plainPath, key);
+  await fsp.rm(v.filePath, { force: true }).catch(() => {});
+  v.filePath = plainPath;
+  v.encrypted = false;
+  v.size = plainSize;
+
+  if (v.thumb && v.thumbEncrypted) {
+    const thumbPath = path.join(MEDIA_DIR, v.thumb);
+    const thumbEncPath = `${thumbPath}.enc`;
+    if (fs.existsSync(thumbEncPath)) {
+      await vault.decryptFile(thumbEncPath, thumbPath, key);
+      await fsp.rm(thumbEncPath, { force: true }).catch(() => {});
+    }
+    v.thumbEncrypted = false;
+  }
+  await saveVideoMeta(v);
+  return true;
+}
+
+async function withPlaintextFile(v, key, fn) {
+  if (!v.encrypted) return fn(v.filePath);
+  const ext = path.extname(v.fileName || '') || '.bin';
+  const tmpPath = path.join(TMP_DIR, `dec-${crypto.randomBytes(6).toString('hex')}${ext}`);
+  try {
+    await vault.decryptFile(v.filePath, tmpPath, key);
+    return await fn(tmpPath);
+  } finally {
+    await fsp.rm(tmpPath, { force: true }).catch(() => {});
+  }
 }
 
 function sanitizeFolderPath(raw) {
@@ -711,6 +774,8 @@ async function saveVideoMeta(v) {
       sourceSite: v.sourceSite || 'local',
       month: v.month || monthKey(v.addedAt),
       thumb: v.thumb,
+      thumbEncrypted: !!v.thumbEncrypted,
+      encrypted: !!v.encrypted,
       duration: v.duration,
       size: v.size || 0,
       favorite: !!v.favorite,
@@ -898,6 +963,14 @@ async function addToLibrary(job) {
       video.tags = sanitizeTags([...video.tags, ...cls.suggestedTags]);
     }
     library.set(video.id, video);
+    if (vaultStore.isAutoEncrypt(video.ownerId)) {
+      const vKey = vaultStore.getKey(video.ownerId);
+      if (vKey) {
+        try { await encryptMediaItem(video, vKey); } catch (encErr) {
+          console.log(`[vault] auto-chiffrement ignoré : ${encErr.message}`);
+        }
+      }
+    }
     await saveVideoMeta(video);
     await enforceMediaQuota(video.id);
     return video.id;
@@ -941,7 +1014,9 @@ if (TUBE_ENABLED) {
         continue;
       }
       for (const f of entries) {
-        const ext = path.extname(f).toLowerCase();
+        const isEnc = f.toLowerCase().endsWith('.enc');
+        const logicalFile = isEnc ? f.slice(0, -4) : f;
+        const ext = path.extname(logicalFile).toLowerCase();
         if (!src.exts.has(ext)) continue;
         const fullPath = path.join(src.dir, f);
         try {
@@ -949,7 +1024,7 @@ if (TUBE_ENABLED) {
         } catch {
           continue;
         }
-        const id = videoIdFor(src.subDir ? `${src.subDir}/${f}` : f);
+        const id = videoIdFor(src.subDir ? `${src.subDir}/${logicalFile}` : logicalFile);
         let meta = {};
         if (rootFileSet.has(`${id}.json`)) {
           try {
@@ -959,12 +1034,22 @@ if (TUBE_ENABLED) {
           }
         }
         let thumb = null;
+        let thumbEncrypted = false;
         if (src.mediaType !== 'photo') {
-          if (meta.thumb && rootFileSet.has(meta.thumb)) {
+          if (meta.thumb && rootFileSet.has(`${meta.thumb}.enc`)) {
             thumb = meta.thumb;
+            thumbEncrypted = true;
+          } else if (meta.thumb && rootFileSet.has(meta.thumb)) {
+            thumb = meta.thumb;
+            thumbEncrypted = !!meta.thumbEncrypted;
           } else {
             for (const tExt of ['jpg', 'png', 'webp']) {
               const cand = `${id}.${tExt}`;
+              if (rootFileSet.has(`${cand}.enc`)) {
+                thumb = cand;
+                thumbEncrypted = true;
+                break;
+              }
               if (rootFileSet.has(cand)) {
                 thumb = cand;
                 break;
@@ -978,7 +1063,9 @@ if (TUBE_ENABLED) {
           try {
             const st = fs.statSync(fullPath);
             if (!Number.isFinite(addedAt) || addedAt <= 0) addedAt = Math.round(st.mtimeMs);
-            if (!Number.isFinite(fileSize) || fileSize <= 0) fileSize = st.size;
+            if (!Number.isFinite(fileSize) || fileSize <= 0) {
+              fileSize = isEnc ? Math.max(0, st.size - vault.HEADER_LEN) : st.size;
+            }
           } catch {
             if (!Number.isFinite(addedAt) || addedAt <= 0) addedAt = Date.now();
             if (!Number.isFinite(fileSize) || fileSize < 0) fileSize = 0;
@@ -1005,18 +1092,18 @@ if (TUBE_ENABLED) {
         }
         const ownerId =
           typeof meta.ownerId === 'string' && profileStore.has(meta.ownerId) ? meta.ownerId : 'default';
-        const title = meta.title || f.replace(/\.[^.]+$/, '').replace(/_/g, ' ');
+        const title = meta.title || logicalFile.replace(/\.[^.]+$/, '').replace(/_/g, ' ');
         const mediaType = ['video', 'audio', 'photo'].includes(meta.mediaType) ? meta.mediaType : src.mediaType;
         const sourceSite = typeof meta.sourceSite === 'string' && meta.sourceSite ? meta.sourceSite : 'local';
         const month = typeof meta.month === 'string' && meta.month ? meta.month : monthKey(addedAt);
         const category =
           typeof meta.category === 'string' && meta.category
             ? meta.category
-            : autoClassify({ title, mediaType, duration, sourceSite, fileName: f }).category;
+            : autoClassify({ title, mediaType, duration, sourceSite, fileName: logicalFile }).category;
         const item = {
           id,
           title,
-          fileName: f,
+          fileName: logicalFile,
           subDir: src.subDir,
           folder: sanitizeFolderPath(meta.folder || ''),
           mediaType,
@@ -1024,7 +1111,9 @@ if (TUBE_ENABLED) {
           sourceSite,
           month,
           filePath: fullPath,
+          encrypted: isEnc || !!meta.encrypted,
           thumb,
+          thumbEncrypted,
           duration,
           size: fileSize,
           favorite: !!meta.favorite,
@@ -1056,13 +1145,13 @@ if (TUBE_ENABLED) {
   }
 
   // Purge des miniatures, sous-titres et métadonnées orphelins dont l'id n'existe plus.
-  const IGNORE_MEDIA_ENTRIES = new Set(['profiles.json', 'playlists.json', 'photos', 'music', 'browser-sessions']);
+  const IGNORE_MEDIA_ENTRIES = new Set(['profiles.json', 'playlists.json', 'vaults.json', 'photos', 'music', 'browser-sessions']);
   setInterval(async () => {
     try {
       const files = await fsp.readdir(MEDIA_DIR);
       for (const f of files) {
         if (IGNORE_MEDIA_ENTRIES.has(f)) continue;
-        const m = /^([0-9a-f]{18})(?:\.[a-z0-9_-]+)?\.(jpg|jpeg|png|webp|json|vtt)$/i.exec(f);
+        const m = /^([0-9a-f]{18})(?:\.[a-z0-9_-]+)?\.(jpg|jpeg|png|webp|json|vtt)(?:\.enc)?$/i.exec(f);
         if (m && !library.has(m[1])) {
           await fsp.rm(path.join(MEDIA_DIR, f), { force: true }).catch(() => {});
         }
@@ -1674,8 +1763,9 @@ app.post('/api/profiles/select', (req, res) => {
     });
   }
   profileStore.issueCookie(res, req, p);
+  vaultStore.tryUnlock(p.id, password);
   const pub = profileStore.listPublic().find((x) => x.id === p.id);
-  res.json({ ok: true, activeId: p.id, activeProfile: pub });
+  res.json({ ok: true, activeId: p.id, activeProfile: pub, vault: vaultStore.getStatus(p.id) });
 });
 
 app.patch('/api/profiles/:id', (req, res) => {
@@ -1717,6 +1807,7 @@ app.delete('/api/profiles/:id', async (req, res) => {
   }
   await fsp.rm(browserStatePath(MEDIA_DIR, id), { force: true }).catch(() => {});
   playlistStore.onProfileDeleted(id, { deleteOwned: deleteVideos });
+  vaultStore.onProfileDeleted(id);
   res.json({ ok: true });
 });
 
@@ -1737,6 +1828,8 @@ function libraryEntry(v, viewerId = 'default') {
   const isOwner = ownerId === viewerId;
   const mediaType = ['video', 'audio', 'photo'].includes(v.mediaType) ? v.mediaType : 'video';
   const fallbackCat = mediaType === 'photo' ? 'Photos' : mediaType === 'audio' ? 'Musique' : 'Vidéos';
+  const encrypted = !!v.encrypted;
+  const vaultLocked = !!(encrypted && !vaultStore.isUnlocked(ownerId));
   return {
     id: v.id,
     title: v.title,
@@ -1745,8 +1838,10 @@ function libraryEntry(v, viewerId = 'default') {
     category: v.category || fallbackCat,
     sourceSite: v.sourceSite || 'local',
     month: v.month || monthKey(v.addedAt),
+    encrypted,
+    vaultLocked,
     fileUrl: `/api/tube/stream/${v.id}`,
-    thumb: mediaType === 'photo' || v.thumb ? `/api/tube/thumb/${v.id}` : null,
+    thumb: vaultLocked ? null : (mediaType === 'photo' || v.thumb ? `/api/tube/thumb/${v.id}` : null),
     duration: v.duration || null,
     size: v.size || 0,
     favorite: !!v.favorite,
@@ -1825,6 +1920,79 @@ app.post('/api/tube/sub/:id', express.json({ limit: '2mb' }), async (req, res) =
   res.json({ ok: true, subs: libraryEntry(v, prof.id).subs });
 });
 
+function requireVaultKey(v, res) {
+  if (!v || !v.encrypted) return { ok: true, key: null };
+  const ownerId = v.ownerId || 'default';
+  const key = vaultStore.getKey(ownerId);
+  if (!key) {
+    res.status(423).json({ error: 'Coffre verrouillé. Déverrouille-le pour accéder à ce média.', vaultLocked: true });
+    return { ok: false, key: null };
+  }
+  return { ok: true, key };
+}
+
+function streamEncryptedFile(req, res, filePath, fileName, inline, key) {
+  vault.readEncryptedHeader(filePath)
+    .then(async (hdr) => {
+      const total = hdr.plainSize;
+      const type = mimeForExt(fileName);
+      const range = req.headers.range;
+      res.set({
+        'Content-Type': type,
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'no-store',
+        'Content-Disposition':
+          (inline ? 'inline' : 'attachment') +
+          `; filename*=UTF-8''${encodeURIComponent(fileName || 'video.mp4')}`,
+      });
+      if (!range) {
+        res.set({ 'Content-Length': String(total) });
+        if (req.method === 'HEAD') return res.end();
+        if (total === 0) return res.end();
+        const { stream } = await vault.createDecryptedRangeStream(filePath, key, 0, total - 1);
+        stream.on('error', () => {
+          if (!res.headersSent) res.status(500).end();
+          else res.destroy();
+        });
+        res.on('close', () => stream.destroy());
+        return stream.pipe(res);
+      }
+      if (total === 0) return res.status(416).set({ 'Content-Range': 'bytes */0' }).end();
+      const m = /^bytes=(\d*)-(\d*)$/.exec(range);
+      if (!m || (!m[1] && !m[2])) return res.status(416).set({ 'Content-Range': `bytes */${total}` }).end();
+      let start;
+      let end;
+      if (!m[1]) {
+        const suffix = parseInt(m[2], 10);
+        if (!suffix || suffix <= 0) return res.status(416).set({ 'Content-Range': `bytes */${total}` }).end();
+        start = Math.max(0, total - suffix);
+        end = total - 1;
+      } else {
+        start = parseInt(m[1], 10);
+        end = m[2] ? Math.min(parseInt(m[2], 10), total - 1) : total - 1;
+      }
+      if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || start >= total || start > end) {
+        return res.status(416).set({ 'Content-Range': `bytes */${total}` }).end();
+      }
+      res.status(206);
+      res.set({
+        'Content-Range': `bytes ${start}-${end}/${total}`,
+        'Content-Length': String(end - start + 1),
+      });
+      if (req.method === 'HEAD') return res.end();
+      const { stream } = await vault.createDecryptedRangeStream(filePath, key, start, end);
+      stream.on('error', () => {
+        if (!res.headersSent) res.status(500).end();
+        else res.destroy();
+      });
+      res.on('close', () => stream.destroy());
+      stream.pipe(res);
+    })
+    .catch(() => {
+      if (!res.headersSent) res.status(404).send('Fichier introuvable ou illisible.');
+    });
+}
+
 app.get('/api/tube/mp3/:id', async (req, res) => {
   if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
   const prof = requireProfile(req, res);
@@ -1835,13 +2003,19 @@ app.get('/api/tube/mp3/:id', async (req, res) => {
   if (!HAS_FFMPEG) {
     return res.status(503).json({ error: 'ffmpeg requis sur le serveur pour extraire le MP3.' });
   }
+  const vk = requireVaultKey(v, res);
+  if (!vk.ok) return;
   const tmpOut = path.join(TMP_DIR, `mp3-${v.id}-${crypto.randomBytes(4).toString('hex')}.mp3`);
   const cleanup = () => fsp.rm(tmpOut, { force: true }).catch(() => {});
-  const { code } = await runCmd(
-    'ffmpeg',
-    ['-y', '-i', v.filePath, '-vn', '-c:a', 'libmp3lame', '-q:a', '2', tmpOut],
-    120_000
-  );
+  let code = -1;
+  try {
+    ({ code } = await withPlaintextFile(v, vk.key, (srcPath) =>
+      runCmd('ffmpeg', ['-y', '-i', srcPath, '-vn', '-c:a', 'libmp3lame', '-q:a', '2', tmpOut], 120_000)
+    ));
+  } catch (e) {
+    await cleanup();
+    return res.status(e.status || 500).json({ error: e.message || 'Échec de l’extraction MP3.' });
+  }
   if (code !== 0) {
     await cleanup();
     return res.status(500).json({ error: 'Échec de l’extraction MP3.' });
@@ -1867,13 +2041,19 @@ app.get('/api/tube/clip/:id', async (req, res) => {
   if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start || end - start > 3600) {
     return res.status(400).json({ error: 'Bornes de découpe invalides.' });
   }
+  const vk = requireVaultKey(v, res);
+  if (!vk.ok) return;
   const tmpOut = path.join(TMP_DIR, `clip-${v.id}-${crypto.randomBytes(4).toString('hex')}.mp4`);
   const cleanup = () => fsp.rm(tmpOut, { force: true }).catch(() => {});
-  const { code } = await runCmd(
-    'ffmpeg',
-    ['-y', '-ss', String(start), '-to', String(end), '-i', v.filePath, '-c', 'copy', '-movflags', '+faststart', tmpOut],
-    120_000
-  );
+  let code = -1;
+  try {
+    ({ code } = await withPlaintextFile(v, vk.key, (srcPath) =>
+      runCmd('ffmpeg', ['-y', '-ss', String(start), '-to', String(end), '-i', srcPath, '-c', 'copy', '-movflags', '+faststart', tmpOut], 120_000)
+    ));
+  } catch (e) {
+    await cleanup();
+    return res.status(e.status || 500).json({ error: e.message || 'Échec de la découpe vidéo.' });
+  }
   if (code !== 0) {
     await cleanup();
     return res.status(500).json({ error: 'Échec de la découpe vidéo.' });
@@ -1941,7 +2121,7 @@ app.get('/api/tube/storyboard/:id', async (req, res) => {
   if (!prof) return;
   const v = library.get(req.params.id);
   if (!v || !canViewVideo(v, prof.id)) return res.status(404).json({ error: 'Vidéo introuvable.' });
-  if (v.mediaType === 'photo' || v.mediaType === 'audio' || !HAS_FFMPEG) return res.status(204).end();
+  if (v.mediaType === 'photo' || v.mediaType === 'audio' || !HAS_FFMPEG || v.encrypted) return res.status(204).end();
   const info = await ensureStoryboard(v).catch(() => null);
   if (!info) return res.status(204).end();
   res.json(info);
@@ -1959,17 +2139,39 @@ app.get('/api/tube/storyboard/:id/img', (req, res) => {
   res.sendFile(imgPath);
 });
 
-app.get('/api/tube/thumb/:id', (req, res) => {
+app.get('/api/tube/thumb/:id', async (req, res) => {
   if (!TUBE_ENABLED) return res.status(404).end();
   const prof = requireProfile(req, res);
   if (!prof) return;
   const v = library.get(req.params.id);
   if (!v || !canReadMedia(v, prof.id)) return res.status(404).end();
   if (v.mediaType === 'photo') {
+    if (v.encrypted) {
+      const vk = requireVaultKey(v, res);
+      if (!vk.ok) return;
+      try {
+        const buf = await vault.decryptFileToBuffer(v.filePath, vk.key);
+        res.set({ 'Content-Type': mimeForExt(v.fileName), 'Cache-Control': 'no-store' });
+        return res.end(buf);
+      } catch {
+        return res.status(500).end();
+      }
+    }
     res.set({ 'Content-Type': mimeForExt(v.filePath), 'Cache-Control': 'private, max-age=86400' });
     return res.sendFile(v.filePath);
   }
   if (!v.thumb) return res.status(404).end();
+  if (v.thumbEncrypted) {
+    const vk = requireVaultKey({ encrypted: true, ownerId: v.ownerId }, res);
+    if (!vk.ok) return;
+    try {
+      const buf = await vault.decryptFileToBuffer(path.join(MEDIA_DIR, `${v.thumb}.enc`), vk.key);
+      res.set({ 'Content-Type': mimeForExt(v.thumb), 'Cache-Control': 'no-store' });
+      return res.end(buf);
+    } catch {
+      return res.status(404).end();
+    }
+  }
   res.set({ 'Content-Type': mimeForExt(v.thumb), 'Cache-Control': 'private, max-age=86400' });
   res.sendFile(path.join(MEDIA_DIR, v.thumb));
 });
@@ -2054,18 +2256,168 @@ app.post('/api/tube/auto-organize', async (req, res) => {
   res.json({ ok: true, updated, categories });
 });
 
-// Actions groupées sur plusieurs médias (suppression, tag, partage, ajout playlist).
+// --- Coffre-fort de chiffrement à la demande ---------------------------------
+app.get('/api/vault/status', (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  let encryptedCount = 0;
+  let plainCount = 0;
+  for (const v of library.values()) {
+    if (v.ownerId !== prof.id) continue;
+    if (v.encrypted) encryptedCount++;
+    else plainCount++;
+  }
+  res.json({
+    ...vaultStore.getStatus(prof.id),
+    encryptedCount,
+    plainCount,
+  });
+});
+
+app.post('/api/vault/setup', (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  try {
+    const status = vaultStore.setup(prof.id, req.body || {});
+    res.status(201).json({ ok: true, vault: status });
+  } catch (e) {
+    res.status(e.status || 400).json({ error: e.message });
+  }
+});
+
+app.post('/api/vault/unlock', (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  try {
+    const status = vaultStore.unlock(prof.id, (req.body && req.body.password) || '');
+    res.json({ ok: true, vault: status });
+  } catch (e) {
+    res.status(e.status || 403).json({ error: e.message });
+  }
+});
+
+app.post('/api/vault/lock', (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  vaultStore.lock(prof.id);
+  res.json({ ok: true, vault: vaultStore.getStatus(prof.id) });
+});
+
+app.patch('/api/vault/settings', (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  try {
+    const status = vaultStore.updateSettings(prof.id, req.body || {});
+    res.json({ ok: true, vault: status });
+  } catch (e) {
+    res.status(e.status || 400).json({ error: e.message });
+  }
+});
+
+app.post('/api/tube/:id/encrypt', async (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const v = library.get(req.params.id);
+  if (!v || !canViewVideo(v, prof.id)) return res.status(404).json({ error: 'Média introuvable.' });
+  if (v.ownerId !== prof.id) return res.status(403).json({ error: 'Seul le propriétaire peut chiffrer ce média.' });
+  const key = vaultStore.getKey(prof.id);
+  if (!key) return res.status(423).json({ error: 'Déverrouille ton coffre avant de chiffrer.', vaultLocked: true, vaultConfigured: vaultStore.isConfigured(prof.id) });
+  try {
+    await encryptMediaItem(v, key);
+    res.json({ ok: true, video: libraryEntry(v, prof.id) });
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message || 'Échec du chiffrement.' });
+  }
+});
+
+app.post('/api/tube/:id/decrypt', async (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const v = library.get(req.params.id);
+  if (!v || !canViewVideo(v, prof.id)) return res.status(404).json({ error: 'Média introuvable.' });
+  if (v.ownerId !== prof.id) return res.status(403).json({ error: 'Seul le propriétaire peut déchiffrer ce média.' });
+  const key = vaultStore.getKey(prof.id);
+  if (!key) return res.status(423).json({ error: 'Déverrouille ton coffre avant de déchiffrer.', vaultLocked: true, vaultConfigured: vaultStore.isConfigured(prof.id) });
+  try {
+    await decryptMediaItem(v, key);
+    res.json({ ok: true, video: libraryEntry(v, prof.id) });
+  } catch (e) {
+    res.status(e.status || 400).json({ error: e.message || 'Échec du déchiffrement.' });
+  }
+});
+
+app.post('/api/playlists/:id/encrypt', async (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const pl = playlistStore.get(req.params.id, prof.id);
+  if (!pl) return res.status(404).json({ error: 'Playlist introuvable.' });
+  const key = vaultStore.getKey(prof.id);
+  if (!key) return res.status(423).json({ error: 'Déverrouille ton coffre avant de chiffrer.', vaultLocked: true, vaultConfigured: vaultStore.isConfigured(prof.id) });
+  let affected = 0;
+  let skipped = 0;
+  for (const vid of pl.items || []) {
+    const v = library.get(vid);
+    if (!v || v.ownerId !== prof.id) { skipped++; continue; }
+    if (!v.encrypted) {
+      await encryptMediaItem(v, key);
+      affected++;
+    }
+  }
+  res.json({ ok: true, affected, skipped });
+});
+
+app.post('/api/playlists/:id/decrypt', async (req, res) => {
+  if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+  const prof = requireProfile(req, res);
+  if (!prof) return;
+  const pl = playlistStore.get(req.params.id, prof.id);
+  if (!pl) return res.status(404).json({ error: 'Playlist introuvable.' });
+  const key = vaultStore.getKey(prof.id);
+  if (!key) return res.status(423).json({ error: 'Déverrouille ton coffre avant de déchiffrer.', vaultLocked: true, vaultConfigured: vaultStore.isConfigured(prof.id) });
+  let affected = 0;
+  let skipped = 0;
+  for (const vid of pl.items || []) {
+    const v = library.get(vid);
+    if (!v || v.ownerId !== prof.id) { skipped++; continue; }
+    if (v.encrypted) {
+      await decryptMediaItem(v, key);
+      affected++;
+    }
+  }
+  res.json({ ok: true, affected, skipped });
+});
+
+// Actions groupées sur plusieurs médias (suppression, tag, partage, ajout playlist, chiffrement).
 app.post('/api/tube/bulk', async (req, res) => {
   if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
   const prof = requireProfile(req, res);
   if (!prof) return;
   const { action, ids, tag, profileIds, playlistId } = req.body || {};
-  if (!Array.isArray(ids) || !['delete', 'tag', 'share', 'playlist'].includes(action)) {
+  if (!Array.isArray(ids) || !['delete', 'tag', 'share', 'playlist', 'encrypt', 'decrypt'].includes(action)) {
     return res.status(400).json({ error: 'Action groupée invalide.' });
   }
   const cleanTags = action === 'tag' ? sanitizeTags([tag]) : [];
   if (action === 'tag' && !cleanTags.length) {
     return res.status(400).json({ error: 'Tag invalide.' });
+  }
+  let vaultKey = null;
+  if (action === 'encrypt' || action === 'decrypt') {
+    vaultKey = vaultStore.getKey(prof.id);
+    if (!vaultKey) {
+      return res.status(423).json({
+        error: 'Déverrouille ton coffre avant cette action.',
+        vaultLocked: true,
+        vaultConfigured: vaultStore.isConfigured(prof.id),
+      });
+    }
   }
   const uniqueIds = [...new Set(ids.map((x) => String(x || '')).filter(Boolean))].slice(0, 200);
   if (action === 'playlist') {
@@ -2088,6 +2440,22 @@ app.post('/api/tube/bulk', async (req, res) => {
     const v = library.get(vid);
     if (!v || !canViewVideo(v, prof.id)) {
       skipped++;
+      continue;
+    }
+    if (action === 'encrypt') {
+      if (v.ownerId !== prof.id) { skipped++; continue; }
+      if (!v.encrypted) {
+        await encryptMediaItem(v, vaultKey);
+        affected++;
+      }
+      continue;
+    }
+    if (action === 'decrypt') {
+      if (v.ownerId !== prof.id) { skipped++; continue; }
+      if (v.encrypted) {
+        await decryptMediaItem(v, vaultKey);
+        affected++;
+      }
       continue;
     }
     if (action === 'delete') {
@@ -2133,6 +2501,10 @@ app.post('/api/tube/upload', async (req, res) => {
   if (reqPid && profileStore.has(reqPid)) {
     const target = profileStore.get(reqPid);
     if (!target.passwordHash || prof.id === reqPid) uploadOwnerId = reqPid;
+  }
+  if (vaultStore.isAutoEncrypt(uploadOwnerId) && !vaultStore.isUnlocked(uploadOwnerId)) {
+    req.resume();
+    return res.status(423).json({ error: 'Déverrouille ton coffre avant d’importer dans un profil chiffré.', vaultLocked: true });
   }
   let uploadTags = [];
   if (req.headers['x-tags']) {
@@ -2298,6 +2670,10 @@ app.post('/api/tube/upload', async (req, res) => {
       video.tags = sanitizeTags(cls.suggestedTags);
     }
     library.set(video.id, video);
+    if (vaultStore.isAutoEncrypt(uploadOwnerId)) {
+      const vk = vaultStore.getKey(uploadOwnerId);
+      if (vk) await encryptMediaItem(video, vk);
+    }
     await saveVideoMeta(video);
     await enforceMediaQuota(video.id);
     res.status(201).json({ ok: true, video: libraryEntry(video, uploadOwnerId) });
@@ -2386,6 +2762,10 @@ async function ingestExtractedFile({ srcPath, originalName, ownerId, tags = [], 
     item.tags = sanitizeTags(cls.suggestedTags);
   }
   library.set(item.id, item);
+  if (vaultStore.isAutoEncrypt(item.ownerId)) {
+    const vk = vaultStore.getKey(item.ownerId);
+    if (vk) await encryptMediaItem(item, vk);
+  }
   await saveVideoMeta(item);
   await enforceMediaQuota(item.id);
   return item;
@@ -2415,6 +2795,10 @@ app.post('/api/tube/import-archive', async (req, res) => {
     const target = profileStore.get(reqPid);
     if (!target.passwordHash || prof.id === reqPid) uploadOwnerId = reqPid;
   }
+  if (vaultStore.isAutoEncrypt(uploadOwnerId) && !vaultStore.isUnlocked(uploadOwnerId)) {
+    req.resume();
+    return res.status(423).json({ error: 'Déverrouille ton coffre avant d’importer dans un profil chiffré.', vaultLocked: true });
+  }
   let uploadTags = [];
   if (req.headers['x-tags']) {
     let rawTags = String(req.headers['x-tags']);
@@ -2432,6 +2816,12 @@ app.post('/api/tube/import-archive', async (req, res) => {
   if (req.headers['x-archive-password']) {
     try { archivePassword = decodeURIComponent(String(req.headers['x-archive-password'])); } catch {
       archivePassword = String(req.headers['x-archive-password']);
+    }
+  }
+  let outPassword = '';
+  if (req.headers['x-out-password']) {
+    try { outPassword = decodeURIComponent(String(req.headers['x-out-password'])); } catch {
+      outPassword = String(req.headers['x-out-password']);
     }
   }
   const createPlaylists = String(req.headers['x-create-playlist'] ?? '1') !== '0';
@@ -2579,31 +2969,47 @@ app.post('/api/archives/create', async (req, res) => {
 
   const distinctTypes = new Set(items.map((v) => v.mediaType || 'video'));
   const useSubfolders = groupByType && distinctTypes.size > 1;
-  const usedNames = new Set();
-  const entries = [];
-  for (const v of items) {
-    const t = v.mediaType || 'video';
-    const sub = useSubfolders ? (t === 'photo' ? 'photos/' : t === 'audio' ? 'music/' : 'videos/') : '';
-    const rawFile = safeName(v.fileName || `${v.title}.${t === 'photo' ? 'jpg' : t === 'audio' ? 'mp3' : 'mp4'}`);
-    const ext = path.extname(rawFile);
-    const stem = ext ? rawFile.slice(0, -ext.length) : rawFile;
-    let cand = `${sub}${rawFile}`;
-    let n = 1;
-    while (usedNames.has(cand.toLowerCase())) {
-      cand = `${sub}${stem} (${n++})${ext}`;
-    }
-    usedNames.add(cand.toLowerCase());
-    entries.push({ absPath: v.filePath, archiveName: cand });
-  }
-
-  const baseName = safeName(String(body.name || defaultName)).replace(/\.(zip|rar|7z|tar\.gz|tgz|tar)$/i, '') || 'downll-archive';
+  const password = typeof body.password === 'string' ? body.password : '';
   const workDir = path.join(TMP_DIR, `arc-exp-${crypto.randomBytes(6).toString('hex')}`);
   const outPath = path.join(workDir, `export.${format}`);
   const cleanup = () => fsp.rm(workDir, { recursive: true, force: true }).catch(() => {});
 
+  // Vérifier que tous les médias chiffrés sont déverrouillés avant d'archiver
+  for (const v of items) {
+    if (v.encrypted) {
+      const vk = requireVaultKey(v, res);
+      if (!vk.ok) return;
+    }
+  }
+
   try {
     await fsp.mkdir(workDir, { recursive: true });
-    const built = await archives.createArchiveFromFiles(entries, outPath, format);
+    const decDir = path.join(workDir, 'dec');
+    const usedNames = new Set();
+    const entries = [];
+    for (const v of items) {
+      const t = v.mediaType || 'video';
+      const sub = useSubfolders ? (t === 'photo' ? 'photos/' : t === 'audio' ? 'music/' : 'videos/') : '';
+      const rawFile = safeName(v.fileName || `${v.title}.${t === 'photo' ? 'jpg' : t === 'audio' ? 'mp3' : 'mp4'}`);
+      const ext = path.extname(rawFile);
+      const stem = ext ? rawFile.slice(0, -ext.length) : rawFile;
+      let cand = `${sub}${rawFile}`;
+      let n = 1;
+      while (usedNames.has(cand.toLowerCase())) {
+        cand = `${sub}${stem} (${n++})${ext}`;
+      }
+      usedNames.add(cand.toLowerCase());
+      let absPath = v.filePath;
+      if (v.encrypted) {
+        await fsp.mkdir(decDir, { recursive: true });
+        absPath = path.join(decDir, `${crypto.randomBytes(4).toString('hex')}-${rawFile}`);
+        await vault.decryptFile(v.filePath, absPath, vaultStore.getKey(v.ownerId || 'default'));
+      }
+      entries.push({ absPath, archiveName: cand });
+    }
+
+    const baseName = safeName(String(body.name || defaultName)).replace(/\.(zip|rar|7z|tar\.gz|tgz|tar|dlenc)$/i, '') || 'downll-archive';
+    const built = await archives.createArchiveFromFiles(entries, outPath, format, { password });
     res.download(outPath, `${baseName}.${built.ext}`, () => cleanup());
   } catch (e) {
     await cleanup();
@@ -2633,6 +3039,12 @@ app.post('/api/archives/repack', async (req, res) => {
   if (req.headers['x-archive-password']) {
     try { archivePassword = decodeURIComponent(String(req.headers['x-archive-password'])); } catch {
       archivePassword = String(req.headers['x-archive-password']);
+    }
+  }
+  let outPassword = '';
+  if (req.headers['x-out-password']) {
+    try { outPassword = decodeURIComponent(String(req.headers['x-out-password'])); } catch {
+      outPassword = String(req.headers['x-out-password']);
     }
   }
 
@@ -2676,6 +3088,7 @@ app.post('/api/archives/repack', async (req, res) => {
     try {
       const out = await archives.repackArchive(archivePath, workDir, targetFormat, {
         password: archivePassword,
+        outPassword,
         maxFiles: 500,
         maxBytes: maxArcBytes,
       });
@@ -2909,6 +3322,11 @@ app.get('/api/tube/stream/:id', (req, res) => {
   const v = library.get(req.params.id);
   if (!v || !canReadMedia(v, prof.id)) return res.status(404).send('Vidéo introuvable.');
   const inline = req.query.download !== '1' && req.query.download !== 'true';
+  if (v.encrypted) {
+    const vk = requireVaultKey(v, res);
+    if (!vk.ok) return;
+    return streamEncryptedFile(req, res, v.filePath, v.fileName, inline, vk.key);
+  }
   streamVideoFile(req, res, v.filePath, v.fileName, inline);
 });
 
@@ -3079,6 +3497,7 @@ function shutdown(signal) {
   }
   if (browserHandle.shutdown) browserHandle.shutdown();
   if (hdHandle.shutdown) hdHandle.shutdown();
+  vaultStore.lockAll();
   server.close(() => process.exit(0));
   // Filet de sécurité si des connexions (SSE ouvertes) tardent à se fermer.
   setTimeout(() => process.exit(0), 3000).unref();

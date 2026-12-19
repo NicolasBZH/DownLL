@@ -320,15 +320,27 @@
       cPw.type = 'password';
       cPw.className = 'yt-modal-input';
       cPw.placeholder = 'Mot de passe (optionnel)';
+      var cEncLabel = document.createElement('label');
+      cEncLabel.className = 'yt-pl-modal-row';
+      var cEncChk = document.createElement('input');
+      cEncChk.type = 'checkbox';
+      var cEncTxt = document.createElement('span');
+      cEncTxt.textContent = '🔒 Activer le coffre chiffré (chiffrement auto)';
+      cEncLabel.append(cEncChk, cEncTxt);
       var cErr = document.createElement('p');
       cErr.className = 'yt-modal-err hidden';
       var cSub = document.createElement('button');
       cSub.type = 'submit';
       cSub.className = 'yt-btn yt-btn-primary';
       cSub.textContent = 'Créer et utiliser';
-      cForm.append(cName, cColors, cPw, cErr, cSub);
+      cForm.append(cName, cColors, cPw, cEncLabel, cErr, cSub);
       cForm.addEventListener('submit', async function (e) {
         e.preventDefault();
+        if (cEncChk.checked && cPw.value.length < 4) {
+          cErr.textContent = 'Un mot de passe (min. 4 caractères) est requis pour le coffre chiffré.';
+          cErr.classList.remove('hidden');
+          return;
+        }
         cSub.disabled = true;
         cErr.classList.add('hidden');
         try {
@@ -340,6 +352,14 @@
           var d = await r.json().catch(function () { return {}; });
           if (!r.ok) throw new Error(d.error || 'Création impossible.');
           await selectProfile(d.profile, cPw.value);
+          if (cEncChk.checked) {
+            await fetch('/api/vault/setup', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ password: cPw.value, autoEncrypt: true }),
+            }).catch(function () {});
+            emitChange();
+          }
         } catch (ex) {
           cErr.textContent = ex.message;
           cErr.classList.remove('hidden');

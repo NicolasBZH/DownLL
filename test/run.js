@@ -81,7 +81,10 @@ function checkUiAndPlayerAssets() {
     'id="ytAudioBar"', 'id="ytPlaylistHeader"', 'id="ytPlaylistModal"',
     'id="ytImportFolderBtn"', 'id="ytImportFolder"', 'id="ytArchiveBtn"',
     'id="ytArchiveModal"', 'id="ytPlArchive"', 'id="ytBulkArchive"',
-    'id="ytCollectionsStrip"', 'id="ytLbSlideshow"',
+    'id="ytCollectionsStrip"', 'id="ytLbSlideshow"', 'id="ytVaultBtn"',
+    'id="ytVaultModal"', 'id="ytPlEncrypt"', 'id="ytPlDecrypt"',
+    'id="ytBulkEncrypt"', 'id="ytBulkDecrypt"', 'id="ytArcExportPw"',
+    'data-filter="encrypted"',
   ]) {
     assert.ok(tubeHtml.includes(needle), `tube.html manque ${needle}`);
   }
@@ -91,7 +94,7 @@ function checkUiAndPlayerAssets() {
     'src="/player.js"', 'DownLLPlayer.attach', 'playsinline', 'webkit-playsinline',
     'ytAutoplay', 'ytRename', 'ytFav', 'ytShare', 'ytTheater', 'ytClipPanel',
     'ytMp3', 'ytTags', 'ytProfileShare', 'ytSubUpload', 'ytSubFile', 'ytSharedBadge',
-    'ytAddPlaylist', 'ytPlaylistModal',
+    'ytAddPlaylist', 'ytPlaylistModal', 'ytEncryptToggle',
   ]) {
     assert.ok(watchHtml.includes(needle), `watch.html manque ${needle}`);
   }
@@ -122,7 +125,7 @@ function checkUiAndPlayerAssets() {
   );
 
   const swJs = fs.readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');
-  assert.ok(swJs.includes('downll-v29') && swJs.includes("'/profile-ui.js'"), 'sw.js doit mettre à jour le cache');
+  assert.ok(swJs.includes('downll-v30') && swJs.includes("'/profile-ui.js'"), 'sw.js doit mettre à jour le cache');
 
   const sdJs = fs.readFileSync(path.join(ROOT, 'lib', 'browser.js'), 'utf8');
   assert.ok(
@@ -293,7 +296,79 @@ async function checkArchivesModule() {
   } finally {
     fs.rmSync(tmpBase, { recursive: true, force: true });
   }
-  console.log('[4/8] Module archives (ZIP/TAR/TAR.GZ, zip-slip, repack) OK');
+  console.log('[4/9] Module archives (ZIP/TAR/TAR.GZ, zip-slip, repack) OK');
+}
+
+async function checkVaultModule() {
+  const vault = require('../lib/vault');
+  const arc = require('../lib/archives');
+  const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'downll-test-vault-'));
+  try {
+    const store = vault.createVaultStore(tmpBase);
+    assert.strictEqual(store.isConfigured('default'), false);
+    const st = store.setup('default', { password: 'vault-password-123', autoEncrypt: false, autoLockMinutes: 30 });
+    assert.strictEqual(st.configured, true);
+    assert.strictEqual(st.unlocked, true);
+    const key = store.getKey('default');
+    assert.ok(Buffer.isBuffer(key) && key.length === 32);
+
+    // Chiffrement & déchiffrement fichier + test d'intégrité HMAC
+    const src = path.join(tmpBase, 'sample.bin');
+    const enc = path.join(tmpBase, 'sample.bin.enc');
+    const dec = path.join(tmpBase, 'sample.dec');
+    const plain = Buffer.alloc(1024);
+    for (let i = 0; i < plain.length; i++) plain[i] = (i * 31 + 7) & 0xff;
+    fs.writeFileSync(src, plain);
+
+    await vault.encryptFile(src, enc, key);
+    assert.ok(!fs.readFileSync(enc).equals(plain));
+    await vault.decryptFile(enc, dec, key);
+    assert.deepStrictEqual(fs.readFileSync(dec), plain);
+
+    // Test plages Range non alignées sur 16 octets
+    for (const [s, e] of [[0, 15], [7, 31], [16, 63], [17, 120], [1014, 1023]]) {
+      const { stream } = await vault.createDecryptedRangeStream(enc, key, s, e);
+      const chunks = [];
+      for await (const c of stream) chunks.push(c);
+      assert.deepStrictEqual(Buffer.concat(chunks), plain.subarray(s, e + 1), `Range ${s}-${e} incorrecte`);
+    }
+
+    // Détection d'altération HMAC
+    const tampered = Buffer.from(fs.readFileSync(enc));
+    tampered[tampered.length - 1] ^= 0xff;
+    const tamperedPath = path.join(tmpBase, 'tampered.enc');
+    fs.writeFileSync(tamperedPath, tampered);
+    let tamperFailed = false;
+    try { await vault.decryptFile(tamperedPath, path.join(tmpBase, 'bad.dec'), key); } catch { tamperFailed = true; }
+    assert.strictEqual(tamperFailed, true, 'HMAC doit rejeter un fichier altéré');
+
+    // Verrouillage + mauvais mdp + changement mdp (re-wrap DEK)
+    store.lock('default');
+    assert.strictEqual(store.isUnlocked('default'), false);
+    assert.strictEqual(store.getKey('default'), null);
+    let badPw = false;
+    try { store.unlock('default', 'wrong-pw'); } catch (e) { badPw = e.status === 403; }
+    assert.strictEqual(badPw, true);
+    store.unlock('default', 'vault-password-123');
+    store.updateSettings('default', { currentPassword: 'vault-password-123', newPassword: 'new-password-456' });
+    store.lock('default');
+    store.unlock('default', 'new-password-456');
+    const decAfterRewrap = await vault.decryptFileToBuffer(enc, store.getKey('default'));
+    assert.deepStrictEqual(decAfterRewrap, plain);
+
+    // Archive chiffrée .dlenc (AES-256-GCM) roundtrip + mauvais mdp
+    const dlencPath = path.join(tmpBase, 'secret.dlenc');
+    await arc.createArchiveFromFiles([{ absPath: src, archiveName: 'secret/sample.bin' }], dlencPath, 'dlenc', { password: 'arc-secret-pw' });
+    let arcBadPw = false;
+    try { await arc.extractArchive(dlencPath, path.join(tmpBase, 'dl_bad'), { password: 'nope' }); } catch { arcBadPw = true; }
+    assert.strictEqual(arcBadPw, true);
+    const dlExt = await arc.extractArchive(dlencPath, path.join(tmpBase, 'dl_ok'), { password: 'arc-secret-pw' });
+    assert.strictEqual(dlExt.files.length, 1);
+    assert.deepStrictEqual(fs.readFileSync(dlExt.files[0].absPath), plain);
+  } finally {
+    fs.rmSync(tmpBase, { recursive: true, force: true });
+  }
+  console.log('[5/9] Coffre-fort (AES-256-CTR Range, HMAC, DEK re-wrap, .dlenc) OK');
 }
 
 // ---------------------------------------------------------------------------
@@ -485,7 +560,7 @@ async function testTubeAndQuota() {
     assert.strictEqual((await req(PORT, `/api/tube/${vid}`, { method: 'DELETE' })).status, 200);
     assert.strictEqual((await req(PORT, `/api/tube/${vid2}`, { method: 'DELETE' })).status, 200);
     assert.deepStrictEqual(
-      fs.readdirSync(mediaDir).filter((x) => !['profiles.json', 'playlists.json', 'photos', 'music'].includes(x)),
+      fs.readdirSync(mediaDir).filter((x) => !['profiles.json', 'playlists.json', 'vaults.json', 'photos', 'music'].includes(x)),
       []
     );
 
@@ -1227,7 +1302,136 @@ async function testMultiMediaAndPlaylists() {
     const verifyRpk = await arc.extractArchive(savedRpkZip, path.join(arcTmp, 'verify_rpk'));
     assert.strictEqual(verifyRpk.files.length, 3);
 
-    console.log('[8/8] Multi-médias, Dossiers typés, Import/Export/Repack Archives OK');
+    console.log('[8/9] Multi-médias, Dossiers typés, Import/Export/Repack Archives OK');
+
+    // 7. Coffre-fort E2E : chiffrement/déchiffrement média, playlist, bulk, .dlenc, auto-chiffrement profil
+    let vr = await req(PORT, '/api/vault/setup', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { password: 'my-vault-pw', autoEncrypt: false, autoLockMinutes: 30 },
+    });
+    assert.strictEqual(vr.status, 201);
+    assert.strictEqual(vr.json.vault.unlocked, true);
+
+    // Chiffrement d'une photo & d'une vidéo
+    const encPhotoRes = await req(PORT, `/api/tube/${plage.id}/encrypt`, { method: 'POST', headers: { Cookie: authCookie } });
+    assert.strictEqual(encPhotoRes.status, 200);
+    assert.strictEqual(encPhotoRes.json.video.encrypted, true);
+    assert.ok(fs.existsSync(path.join(mediaDir, 'photos', 'Plage.jpg.enc')));
+    assert.ok(!fs.existsSync(path.join(mediaDir, 'photos', 'Plage.jpg')));
+
+    // Chiffrement via playlist (audio/video/photo)
+    const encPlRes = await req(PORT, `/api/playlists/${photoPl.id}/encrypt`, { method: 'POST', headers: { Cookie: authCookie } });
+    assert.strictEqual(encPlRes.status, 200);
+    assert.strictEqual(encPlRes.json.affected, 1);
+
+    // Chiffrement bulk d'un audio et d'une vidéo
+    const clipItem = impRes.json.videos.find((x) => x.mediaType === 'video');
+    const bulkEnc = await req(PORT, '/api/tube/bulk', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { action: 'encrypt', ids: [clipItem.id] },
+    });
+    assert.strictEqual(bulkEnc.status, 200);
+    assert.strictEqual(bulkEnc.json.affected, 1);
+
+    // Verrouillage -> 423 sur stream et thumb, thumb:null dans la liste
+    await req(PORT, '/api/vault/lock', { method: 'POST', headers: { Cookie: authCookie } });
+    assert.strictEqual((await req(PORT, `/api/tube/stream/${clipItem.id}`, { headers: { Cookie: authCookie } })).status, 423);
+    assert.strictEqual((await req(PORT, `/api/tube/thumb/${plage.id}`, { headers: { Cookie: authCookie } })).status, 423);
+    const lockedList = (await req(PORT, '/api/tube/videos', { headers: { Cookie: authCookie } })).json.videos;
+    const lockedPlage = lockedList.find((x) => x.id === plage.id);
+    assert.strictEqual(lockedPlage.vaultLocked, true);
+    assert.strictEqual(lockedPlage.thumb, null);
+
+    // Déverrouillage -> Range streaming 206 exact & thumb photo 200 image/jpeg
+    const unlRes = await req(PORT, '/api/vault/unlock', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { password: 'my-vault-pw' },
+    });
+    assert.strictEqual(unlRes.status, 200);
+    const rangeRes = await req(PORT, `/api/tube/stream/${clipItem.id}`, {
+      headers: { Cookie: authCookie, Range: 'bytes=17-120' },
+    });
+    assert.strictEqual(rangeRes.status, 206);
+    assert.strictEqual(rangeRes.body.length, 104);
+    assert.deepStrictEqual(rangeRes.body, Buffer.alloc(104, 0x88));
+    const decThumb = await req(PORT, `/api/tube/thumb/${plage.id}`, { headers: { Cookie: authCookie } });
+    assert.strictEqual(decThumb.status, 200);
+    assert.strictEqual(decThumb.headers['content-type'], 'image/jpeg');
+    assert.deepStrictEqual(decThumb.body, jpgBuf);
+
+    // Export d'archive chiffrée .dlenc depuis des médias chiffrés (déchiffrés en vol)
+    const expDlenc = await req(PORT, '/api/archives/create', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { ids: [plage.id, clipItem.id], format: 'dlenc', name: 'vault-export', password: 'dlenc-password' },
+    });
+    assert.strictEqual(expDlenc.status, 200);
+    // Import sans bon mdp -> 400 ; avec bon mdp -> 201
+    const badDlenc = await req(PORT, '/api/tube/import-archive', {
+      method: 'POST',
+      headers: { Cookie: authCookie, 'X-File-Name': 'vault-export.dlenc', 'X-Archive-Password': 'wrong' },
+      body: expDlenc.body,
+    });
+    assert.strictEqual(badDlenc.status, 400);
+    const okDlenc = await req(PORT, '/api/tube/import-archive', {
+      method: 'POST',
+      headers: { Cookie: authCookie, 'X-File-Name': 'vault-export.dlenc', 'X-Archive-Password': 'dlenc-password', 'X-Create-Playlist': '0' },
+      body: expDlenc.body,
+    });
+    assert.strictEqual(okDlenc.status, 201);
+    assert.strictEqual(okDlenc.json.importedCount, 2);
+
+    // Déchiffrement à la demande
+    const decClip = await req(PORT, `/api/tube/${clipItem.id}/decrypt`, { method: 'POST', headers: { Cookie: authCookie } });
+    assert.strictEqual(decClip.status, 200);
+    assert.strictEqual(decClip.json.video.encrypted, false);
+
+    // Profil chiffré automatique + persistance au redémarrage + auto-unlock via /api/profiles/select
+    const secretProfRes = await req(PORT, '/api/profiles', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { name: 'Secret', password: 'prof-vault-pw' },
+    });
+    assert.strictEqual(secretProfRes.status, 201);
+    const secretId = secretProfRes.json.profile.id;
+    const selSec = await req(PORT, '/api/profiles/select', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { id: secretId, password: 'prof-vault-pw' },
+    });
+    const secCookies = `${authCookie}; ${String(selSec.headers['set-cookie'][0] || '').split(';')[0]}`;
+    await req(PORT, '/api/vault/setup', {
+      method: 'POST',
+      headers: { Cookie: secCookies },
+      body: { password: 'prof-vault-pw', autoEncrypt: true },
+    });
+    const autoEncUp = await req(PORT, '/api/tube/upload', {
+      method: 'POST',
+      headers: { Cookie: secCookies, 'X-File-Name': 'Prive.jpg' },
+      body: jpgBuf,
+    });
+    assert.strictEqual(autoEncUp.status, 201);
+    assert.strictEqual(autoEncUp.json.video.encrypted, true);
+    assert.ok(fs.existsSync(path.join(mediaDir, 'photos', 'Prive.jpg.enc')));
+
+    await stopServer(child);
+    child = startServer(PORT, { TMP_DIR: tmpDir, MEDIA_DIR: mediaDir, TUBE: '1', AUTH_PASSWORD: undefined, AUTH_PIN: undefined });
+    await waitHealth(PORT);
+    // Re-sélection du profil Secret -> auto-déverrouillage du coffre lié au mdp du profil
+    const resel = await req(PORT, '/api/profiles/select', {
+      method: 'POST',
+      headers: { Cookie: authCookie },
+      body: { id: secretId, password: 'prof-vault-pw' },
+    });
+    assert.strictEqual(resel.status, 200);
+    assert.strictEqual(resel.json.vault.unlocked, true);
+    const secAfter = await req(PORT, '/api/tube/videos', { headers: { Cookie: secCookies } });
+    assert.ok(secAfter.json.videos.some((v) => v.id === autoEncUp.json.video.id && v.encrypted && !v.vaultLocked));
+
+    console.log('[9/9] Coffre-fort E2E (encrypt/decrypt, 423, Range 206, .dlenc, profil chiffré) OK');
   } finally {
     await stopServer(child);
     fs.rmSync(tmpBase, { recursive: true, force: true });
@@ -1239,6 +1443,7 @@ async function testMultiMediaAndPlaylists() {
   checkUiAndPlayerAssets();
   checkBrowserUtils();
   await checkArchivesModule();
+  await checkVaultModule();
   await testTubeAndQuota();
   await testTorBatchAndAuth();
   await testDefaultPinAndProfiles();

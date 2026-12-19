@@ -23,6 +23,7 @@
   const sortEl = document.getElementById('ytSort');
   const groupEl = document.getElementById('ytGroupBy');
   const autoOrgBtn = document.getElementById('ytAutoOrgBtn');
+  const vaultBtn = document.getElementById('ytVaultBtn');
   const usageEl = document.getElementById('ytUsage');
   const importBtn = document.getElementById('ytImportBtn');
   const importFile = document.getElementById('ytImportFile');
@@ -34,6 +35,8 @@
   const selectCount = document.getElementById('ytSelectCount');
   const selectAllBtn = document.getElementById('ytSelectAll');
   const bulkPlaylistBtn = document.getElementById('ytBulkPlaylist');
+  const bulkEncryptBtn = document.getElementById('ytBulkEncrypt');
+  const bulkDecryptBtn = document.getElementById('ytBulkDecrypt');
   const bulkArchiveBtn = document.getElementById('ytBulkArchive');
   const bulkTagBtn = document.getElementById('ytBulkTag');
   const bulkShareBtn = document.getElementById('ytBulkShare');
@@ -50,6 +53,8 @@
   const plMeta = document.getElementById('ytPlMeta');
   const plPlayBtn = document.getElementById('ytPlPlay');
   const plShuffleBtn = document.getElementById('ytPlShuffle');
+  const plEncryptBtn = document.getElementById('ytPlEncrypt');
+  const plDecryptBtn = document.getElementById('ytPlDecrypt');
   const plArchiveBtn = document.getElementById('ytPlArchive');
   const plRenameBtn = document.getElementById('ytPlRename');
   const plShareBtn = document.getElementById('ytPlShare');
@@ -85,12 +90,19 @@
   const arcExportSource = document.getElementById('ytArcExportSource');
   const arcExportName = document.getElementById('ytArcExportName');
   const arcExportFormat = document.getElementById('ytArcExportFormat');
+  const arcExportPw = document.getElementById('ytArcExportPw');
   const arcExportGo = document.getElementById('ytArcExportGo');
   const arcRepackFile = document.getElementById('ytArcRepackFile');
   const arcRepackPw = document.getElementById('ytArcRepackPw');
   const arcRepackFormat = document.getElementById('ytArcRepackFormat');
+  const arcRepackOutPw = document.getElementById('ytArcRepackOutPw');
   const arcCapNote = document.getElementById('ytArcCapNote');
   const arcRepackGo = document.getElementById('ytArcRepackGo');
+
+  // Modal Coffre-fort
+  const vaultModal = document.getElementById('ytVaultModal');
+  const vaultClose = document.getElementById('ytVaultClose');
+  const vaultBody = document.getElementById('ytVaultBody');
 
   // Lightbox photo
   const lb = document.getElementById('ytLightbox');
@@ -140,7 +152,8 @@
   const selectedIds = new Set();
   let suppressNextClick = false;
   let plModalTargetIds = [];
-  let archiveCaps = { extract: ['zip', 'tar', 'tar.gz'], create: ['zip', 'tar.gz', 'tar'], tools: {} };
+  let archiveCaps = { extract: ['zip', 'tar', 'tar.gz', 'dlenc'], create: ['zip', 'tar.gz', 'tar', 'dlenc'], tools: {} };
+  let vaultStatus = { configured: false, unlocked: false, autoEncrypt: false, autoLockMinutes: 30, encryptedCount: 0, plainCount: 0 };
 
   // État lightbox
   let lbItems = [];
@@ -156,7 +169,7 @@
   const KIND_ICON = { video: '🎬', audio: '🎵', photo: '🖼', mixed: '📋' };
   const KIND_LABEL = { video: 'Playlist vidéo', audio: 'Playlist musique', photo: 'Album / Dossier photo', mixed: 'Playlist mixte' };
   const SUPPORTED_EXT_RE = /\.(mp4|mkv|webm|mov|m4v|avi|ts|flv|mp3|m4a|ogg|opus|wav|flac|jpg|jpeg|png|webp|gif)$/i;
-  const ARCHIVE_EXT_RE = /\.(zip|cbz|rar|cbr|7z|tar|tgz|tar\.gz|tar\.bz2|tar\.xz)$/i;
+  const ARCHIVE_EXT_RE = /\.(zip|cbz|rar|cbr|7z|tar|tgz|tar\.gz|tar\.bz2|tar\.xz|dlenc)$/i;
 
   try {
     const savedSort = localStorage.getItem('downll_sort');
@@ -254,6 +267,8 @@
     }
     const emptySel = selectedIds.size === 0;
     if (bulkPlaylistBtn) bulkPlaylistBtn.disabled = emptySel;
+    if (bulkEncryptBtn) bulkEncryptBtn.disabled = emptySel;
+    if (bulkDecryptBtn) bulkDecryptBtn.disabled = emptySel;
     if (bulkArchiveBtn) bulkArchiveBtn.disabled = emptySel;
     if (bulkTagBtn) bulkTagBtn.disabled = emptySel;
     if (bulkShareBtn) bulkShareBtn.disabled = emptySel;
@@ -276,17 +291,321 @@
     history.replaceState(null, '', url.pathname + url.search);
   }
 
+  // --- Coffre-fort de chiffrement à la demande -------------------------------
+  function renderVaultBtn() {
+    if (!vaultBtn) return;
+    vaultBtn.classList.remove('is-locked', 'is-unlocked');
+    if (!vaultStatus.configured) {
+      vaultBtn.textContent = '🔒 Coffre';
+      vaultBtn.title = 'Configurer le chiffrement à la demande';
+    } else if (vaultStatus.unlocked) {
+      vaultBtn.textContent = '🔓 Coffre';
+      vaultBtn.title = 'Coffre déverrouillé (cliquer pour gérer / verrouiller)';
+      vaultBtn.classList.add('is-unlocked');
+    } else {
+      vaultBtn.textContent = '🔒 Verrouillé';
+      vaultBtn.title = 'Coffre verrouillé — cliquer pour déverrouiller';
+      vaultBtn.classList.add('is-locked');
+    }
+  }
+
+  async function loadVaultStatus() {
+    try {
+      const r = await fetch('/api/vault/status');
+      if (r.ok) {
+        vaultStatus = await r.json();
+        renderVaultBtn();
+      }
+    } catch {}
+  }
+
+  function closeVaultModal() {
+    if (vaultModal) vaultModal.classList.add('hidden');
+  }
+
+  function openVaultModal() {
+    if (!vaultModal || !vaultBody) return;
+    loadVaultStatus().then(() => {
+      renderVaultModal();
+      vaultModal.classList.remove('hidden');
+    });
+  }
+
+  function renderVaultModal() {
+    if (!vaultBody) return;
+    vaultBody.innerHTML = '';
+
+    const stats = document.createElement('div');
+    stats.className = 'yt-vault-stats';
+    stats.textContent = `🔒 ${vaultStatus.encryptedCount || 0} chiffré(s) · 📄 ${vaultStatus.plainCount || 0} en clair`;
+    vaultBody.appendChild(stats);
+
+    if (!vaultStatus.configured) {
+      const help = document.createElement('p');
+      help.className = 'yt-arc-help';
+      help.textContent = 'Crée un coffre-fort AES-256 pour chiffrer tes vidéos, photos et musiques sur le disque. La clé déverrouillée ne reste qu’en RAM.';
+      const warn = document.createElement('p');
+      warn.className = 'yt-vault-warn';
+      warn.textContent = '⚠ Mot de passe perdu = fichiers chiffrés irrécupérables.';
+      const form = document.createElement('form');
+      form.className = 'yt-arc-panel';
+      const pw = document.createElement('input');
+      pw.type = 'password';
+      pw.className = 'yt-modal-input';
+      pw.placeholder = 'Mot de passe du coffre (min. 4 caractères)';
+      pw.minLength = 4;
+      pw.required = true;
+      const autoRow = document.createElement('label');
+      autoRow.className = 'yt-pl-modal-row';
+      const autoChk = document.createElement('input');
+      autoChk.type = 'checkbox';
+      const autoTxt = document.createElement('span');
+      autoTxt.textContent = 'Chiffrer automatiquement les nouveaux médias';
+      autoRow.append(autoChk, autoTxt);
+      const lockLbl = document.createElement('label');
+      lockLbl.className = 'yt-arc-label';
+      lockLbl.textContent = 'Verrouillage auto après inactivité';
+      const lockSel = document.createElement('select');
+      lockSel.className = 'yt-modal-input';
+      [[5, '5 min'], [15, '15 min'], [30, '30 min'], [60, '1 heure'], [0, 'Jamais']].forEach(([val, lbl]) => {
+        const o = document.createElement('option');
+        o.value = String(val);
+        o.textContent = lbl;
+        if (val === 30) o.selected = true;
+        lockSel.appendChild(o);
+      });
+      lockLbl.appendChild(lockSel);
+      const err = document.createElement('div');
+      err.className = 'yt-arc-status is-err hidden';
+      const submit = document.createElement('button');
+      submit.type = 'submit';
+      submit.className = 'yt-btn yt-btn-primary';
+      submit.textContent = 'Activer le coffre-fort';
+      form.append(pw, autoRow, lockLbl, err, submit);
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        submit.disabled = true;
+        err.classList.add('hidden');
+        try {
+          const r = await fetch('/api/vault/setup', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              password: pw.value,
+              autoEncrypt: autoChk.checked,
+              autoLockMinutes: Number(lockSel.value),
+            }),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(d.error || 'Activation impossible.');
+          toast('Coffre-fort activé et déverrouillé');
+          await load();
+          closeVaultModal();
+        } catch (ex) {
+          err.textContent = ex.message;
+          err.classList.remove('hidden');
+          submit.disabled = false;
+        }
+      });
+      vaultBody.append(help, warn, form);
+      return;
+    }
+
+    if (!vaultStatus.unlocked) {
+      const help = document.createElement('p');
+      help.className = 'yt-arc-help';
+      help.textContent = 'Saisis le mot de passe pour déverrouiller tes médias chiffrés (lecture streaming, miniatures, chiffrement/déchiffrement).';
+      const form = document.createElement('form');
+      form.className = 'yt-arc-panel';
+      const pw = document.createElement('input');
+      pw.type = 'password';
+      pw.className = 'yt-modal-input';
+      pw.placeholder = 'Mot de passe du coffre';
+      pw.required = true;
+      const err = document.createElement('div');
+      err.className = 'yt-arc-status is-err hidden';
+      const submit = document.createElement('button');
+      submit.type = 'submit';
+      submit.className = 'yt-btn yt-btn-primary';
+      submit.textContent = '🔓 Déverrouiller';
+      form.append(pw, err, submit);
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        submit.disabled = true;
+        err.classList.add('hidden');
+        try {
+          const r = await fetch('/api/vault/unlock', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password: pw.value }),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(d.error || 'Mot de passe incorrect.');
+          toast('Coffre déverrouillé');
+          await load();
+          closeVaultModal();
+        } catch (ex) {
+          err.textContent = ex.message;
+          err.classList.remove('hidden');
+          submit.disabled = false;
+        }
+      });
+      vaultBody.append(help, form);
+      setTimeout(() => pw.focus(), 20);
+      return;
+    }
+
+    // État déverrouillé : tableau de bord complet
+    const actionsRow = document.createElement('div');
+    actionsRow.className = 'yt-arc-row';
+    const lockBtn = document.createElement('button');
+    lockBtn.type = 'button';
+    lockBtn.className = 'yt-btn yt-btn-primary';
+    lockBtn.textContent = '🔒 Verrouiller maintenant';
+    lockBtn.addEventListener('click', async () => {
+      await fetch('/api/vault/lock', { method: 'POST' });
+      toast('Coffre verrouillé');
+      await load();
+      closeVaultModal();
+    });
+    const encAllBtn = document.createElement('button');
+    encAllBtn.type = 'button';
+    encAllBtn.className = 'yt-btn';
+    encAllBtn.textContent = '🔒 Tout chiffrer';
+    encAllBtn.addEventListener('click', async () => {
+      const ids = allVideos.filter((v) => v.isOwner !== false && !v.encrypted).map((v) => v.id);
+      if (!ids.length) { toast('Tous tes médias sont déjà chiffrés.'); return; }
+      if (!confirm(`Chiffrer ${ids.length} média(s) sur disque ?`)) return;
+      const r = await fetch('/api/tube/bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'encrypt', ids }),
+      });
+      if (r.ok) {
+        const d = await r.json();
+        toast(`${d.affected} média(s) chiffré(s)`);
+        await load();
+        renderVaultModal();
+      }
+    });
+    const decAllBtn = document.createElement('button');
+    decAllBtn.type = 'button';
+    decAllBtn.className = 'yt-btn';
+    decAllBtn.textContent = '🔓 Tout déchiffrer';
+    decAllBtn.addEventListener('click', async () => {
+      const ids = allVideos.filter((v) => v.isOwner !== false && v.encrypted).map((v) => v.id);
+      if (!ids.length) { toast('Aucun média chiffré.'); return; }
+      if (!confirm(`Déchiffrer ${ids.length} média(s) en clair sur disque ?`)) return;
+      const r = await fetch('/api/tube/bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'decrypt', ids }),
+      });
+      if (r.ok) {
+        const d = await r.json();
+        toast(`${d.affected} média(s) déchiffré(s)`);
+        await load();
+        renderVaultModal();
+      }
+    });
+    actionsRow.append(lockBtn, encAllBtn, decAllBtn);
+
+    const sep = document.createElement('div');
+    sep.className = 'yt-arc-sep';
+
+    const autoRow = document.createElement('label');
+    autoRow.className = 'yt-pl-modal-row';
+    const autoChk = document.createElement('input');
+    autoChk.type = 'checkbox';
+    autoChk.checked = !!vaultStatus.autoEncrypt;
+    autoChk.addEventListener('change', async () => {
+      await fetch('/api/vault/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ autoEncrypt: autoChk.checked }),
+      });
+      vaultStatus.autoEncrypt = autoChk.checked;
+      toast(autoChk.checked ? 'Auto-chiffrement activé' : 'Auto-chiffrement désactivé');
+    });
+    const autoTxt = document.createElement('span');
+    autoTxt.textContent = 'Chiffrer automatiquement les nouveaux imports / téléchargements';
+    autoRow.append(autoChk, autoTxt);
+
+    const lockLbl = document.createElement('label');
+    lockLbl.className = 'yt-arc-label';
+    lockLbl.textContent = 'Verrouillage auto après inactivité';
+    const lockSel = document.createElement('select');
+    lockSel.className = 'yt-modal-input';
+    [[5, '5 min'], [15, '15 min'], [30, '30 min'], [60, '1 heure'], [0, 'Jamais']].forEach(([val, lbl]) => {
+      const o = document.createElement('option');
+      o.value = String(val);
+      o.textContent = lbl;
+      if (val === vaultStatus.autoLockMinutes) o.selected = true;
+      lockSel.appendChild(o);
+    });
+    lockSel.addEventListener('change', async () => {
+      await fetch('/api/vault/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ autoLockMinutes: Number(lockSel.value) }),
+      });
+      vaultStatus.autoLockMinutes = Number(lockSel.value);
+      toast('Délai de verrouillage mis à jour');
+    });
+    lockLbl.appendChild(lockSel);
+
+    const pwSep = document.createElement('div');
+    pwSep.className = 'yt-arc-sep';
+    const pwHead = document.createElement('div');
+    pwHead.className = 'yt-arc-subhead';
+    pwHead.textContent = 'Changer le mot de passe du coffre';
+    const pwForm = document.createElement('form');
+    pwForm.className = 'yt-arc-panel';
+    const curPw = document.createElement('input');
+    curPw.type = 'password';
+    curPw.className = 'yt-modal-input';
+    curPw.placeholder = 'Mot de passe actuel';
+    curPw.required = true;
+    const newPw = document.createElement('input');
+    newPw.type = 'password';
+    newPw.className = 'yt-modal-input';
+    newPw.placeholder = 'Nouveau mot de passe (min. 4 caractères)';
+    newPw.minLength = 4;
+    newPw.required = true;
+    const pwBtn = document.createElement('button');
+    pwBtn.type = 'submit';
+    pwBtn.className = 'yt-btn';
+    pwBtn.textContent = 'Mettre à jour la clé';
+    pwForm.append(curPw, newPw, pwBtn);
+    pwForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = await fetch('/api/vault/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword: curPw.value, newPassword: newPw.value }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { toast(d.error || 'Échec du changement', true); return; }
+      curPw.value = '';
+      newPw.value = '';
+      toast('Mot de passe du coffre modifié');
+    });
+
+    vaultBody.append(actionsRow, sep, autoRow, lockLbl, pwSep, pwHead, pwForm);
+  }
+
   // --- Capacités archives ----------------------------------------------------
   function populateFormatSelect(sel) {
     if (!sel) return;
     const allFmts = [
       { value: 'zip', label: 'ZIP (.zip)' },
+      { value: 'dlenc', label: 'DLENC (.dlenc · Chiffré)' },
       { value: 'tar.gz', label: 'TAR.GZ (.tar.gz)' },
       { value: 'tar', label: 'TAR (.tar)' },
       { value: '7z', label: '7Z (.7z)' },
       { value: 'rar', label: 'RAR (.rar)' },
     ];
-    const allowed = new Set(archiveCaps.create || ['zip', 'tar.gz', 'tar']);
+    const allowed = new Set(archiveCaps.create || ['zip', 'tar.gz', 'tar', 'dlenc']);
     sel.innerHTML = '';
     for (const f of allFmts) {
       const opt = document.createElement('option');
@@ -744,14 +1063,22 @@
     });
   }
 
-  async function createAndDownloadArchive({ ids = null, playlistId = null, format = 'zip', name = 'downll-media' }) {
+  async function createAndDownloadArchive({ ids = null, playlistId = null, format = 'zip', name = 'downll-media', password = '' }) {
     try {
+      if (format === 'dlenc' && !password) {
+        toast('Mot de passe requis pour le format chiffré .dlenc.', true);
+        return;
+      }
       toast('Création de l’archive en cours…');
       const r = await fetch('/api/archives/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids, playlistId, format, name }),
+        body: JSON.stringify({ ids, playlistId, format, name, password }),
       });
+      if (r.status === 423) {
+        openVaultModal();
+        return;
+      }
       if (!r.ok) {
         const d = await r.json().catch(() => ({}));
         throw new Error(d.error || 'Échec de création de l’archive.');
@@ -765,8 +1092,12 @@
     }
   }
 
-  async function repackArchiveFile(file, targetFormat, password = '') {
+  async function repackArchiveFile(file, targetFormat, password = '', outPassword = '') {
     if (!file) return;
+    if (targetFormat === 'dlenc' && !outPassword) {
+      toast('Mot de passe de sortie requis pour convertir en .dlenc.', true);
+      return;
+    }
     if (arcRepackGo) arcRepackGo.disabled = true;
     try {
       toast('Conversion de l’archive en cours…');
@@ -776,6 +1107,7 @@
           'X-File-Name': encodeURIComponent(file.name || 'archive.zip'),
           'X-Target-Format': targetFormat || 'zip',
           ...(password ? { 'X-Archive-Password': encodeURIComponent(password) } : {}),
+          ...(outPassword ? { 'X-Out-Password': encodeURIComponent(outPassword) } : {}),
         },
         body: file,
       });
@@ -1148,6 +1480,11 @@
         updateSelectBar();
         return;
       }
+      if (v.vaultLocked) {
+        e.preventDefault();
+        openVaultModal();
+        return;
+      }
       if (type === 'photo') {
         e.preventDefault();
         openLightbox(v, currentList);
@@ -1167,7 +1504,12 @@
     check.textContent = '✓';
     wrap.appendChild(check);
 
-    if (v.thumb) {
+    if (v.vaultLocked) {
+      const ph = document.createElement('div');
+      ph.className = 'yt-thumb-placeholder is-locked';
+      ph.innerHTML = '<span style="font-size:34px">🔒</span><span>Verrouillé</span>';
+      wrap.appendChild(ph);
+    } else if (v.thumb) {
       const img = document.createElement('img');
       img.className = 'yt-thumb';
       img.src = v.thumb;
@@ -1214,6 +1556,42 @@
           wrap.appendChild(prog);
         }
       } catch {}
+    }
+
+    if (v.encrypted) {
+      const eb = document.createElement('span');
+      eb.className = 'yt-enc-badge';
+      eb.textContent = v.vaultLocked ? '🔒 Verrouillé' : '🔒';
+      wrap.appendChild(eb);
+    }
+
+    if (isOwner) {
+      const lkBtn = document.createElement('button');
+      lkBtn.className = 'yt-card-lock';
+      lkBtn.type = 'button';
+      lkBtn.title = v.encrypted ? 'Déchiffrer ce média' : 'Chiffrer ce média';
+      lkBtn.textContent = v.encrypted ? '🔓' : '🔒';
+      lkBtn.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        lkBtn.disabled = true;
+        try {
+          const r = await fetch(`/api/tube/${encodeURIComponent(v.id)}/${v.encrypted ? 'decrypt' : 'encrypt'}`, { method: 'POST' });
+          if (r.status === 423) {
+            openVaultModal();
+            return;
+          }
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(d.error || 'Échec.');
+          toast(v.encrypted ? 'Média déchiffré' : 'Média chiffré (AES-256)');
+          await load();
+        } catch (ex) {
+          toast(ex.message, true);
+        } finally {
+          lkBtn.disabled = false;
+        }
+      });
+      wrap.appendChild(lkBtn);
     }
 
     const plAddBtn = document.createElement('button');
@@ -1481,6 +1859,8 @@
       list = list.filter((v) => mediaTypeOf(v) === 'video' && !isWatched(v));
     } else if (filter === 'favorites') {
       list = list.filter((v) => v.favorite);
+    } else if (filter === 'encrypted') {
+      list = list.filter((v) => !!v.encrypted);
     } else if (filter === 'shared') {
       list = list.filter((v) => v.isOwner === false);
     }
@@ -1576,7 +1956,7 @@
       }
       updateSelectBar();
       renderTagChips();
-      await loadPlaylists();
+      await Promise.all([loadPlaylists(), loadVaultStatus()]);
       render();
     } catch {}
   }
@@ -1748,6 +2128,10 @@
     });
   }
 
+  if (vaultBtn) vaultBtn.addEventListener('click', openVaultModal);
+  if (vaultClose) vaultClose.addEventListener('click', closeVaultModal);
+  if (vaultModal) vaultModal.addEventListener('click', (e) => { if (e.target === vaultModal) closeVaultModal(); });
+
   // Archive modal events
   if (archiveBtn) archiveBtn.addEventListener('click', () => openArchiveModal('import'));
   if (arcClose) arcClose.addEventListener('click', closeArchiveModal);
@@ -1766,26 +2150,32 @@
       const src = arcExportSource ? arcExportSource.value : 'all';
       const fmt = arcExportFormat ? arcExportFormat.value : 'zip';
       const name = (arcExportName && arcExportName.value.trim()) || 'downll-media';
+      const pw = arcExportPw ? arcExportPw.value : '';
       if (src === 'playlist') {
         if (!activePlaylist) { toast('Aucune playlist active.', true); return; }
-        createAndDownloadArchive({ playlistId: activePlaylist.id, format: fmt, name });
+        createAndDownloadArchive({ playlistId: activePlaylist.id, format: fmt, name, password: pw });
         return;
       }
       if (src === 'selected') {
         if (!selectedIds.size) { toast('Aucun élément sélectionné.', true); return; }
-        createAndDownloadArchive({ ids: [...selectedIds], format: fmt, name });
+        createAndDownloadArchive({ ids: [...selectedIds], format: fmt, name, password: pw });
         return;
       }
       const list = src === 'all' ? allVideos : allVideos.filter((v) => mediaTypeOf(v) === src);
       if (!list.length) { toast('Aucun média dans cette catégorie.', true); return; }
-      createAndDownloadArchive({ ids: list.map((v) => v.id), format: fmt, name });
+      createAndDownloadArchive({ ids: list.map((v) => v.id), format: fmt, name, password: pw });
     });
   }
   if (arcRepackGo) {
     arcRepackGo.addEventListener('click', () => {
       const f = arcRepackFile && arcRepackFile.files && arcRepackFile.files[0];
       if (!f) { toast('Choisis une archive source.', true); return; }
-      repackArchiveFile(f, arcRepackFormat ? arcRepackFormat.value : 'zip', arcRepackPw ? arcRepackPw.value : '');
+      repackArchiveFile(
+        f,
+        arcRepackFormat ? arcRepackFormat.value : 'zip',
+        arcRepackPw ? arcRepackPw.value : '',
+        arcRepackOutPw ? arcRepackOutPw.value : ''
+      );
     });
   }
 
@@ -1814,6 +2204,26 @@
       syncPlaylistUrl('');
       renderSidebarPlaylists();
       render();
+    });
+  }
+  if (plEncryptBtn) {
+    plEncryptBtn.addEventListener('click', async () => {
+      if (!activePlaylist) return;
+      const r = await fetch(`/api/playlists/${encodeURIComponent(activePlaylist.id)}/encrypt`, { method: 'POST' });
+      if (r.status === 423) { openVaultModal(); return; }
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) { toast(`${d.affected || 0} média(s) chiffré(s)`); await load(); }
+      else toast(d.error || 'Échec du chiffrement', true);
+    });
+  }
+  if (plDecryptBtn) {
+    plDecryptBtn.addEventListener('click', async () => {
+      if (!activePlaylist) return;
+      const r = await fetch(`/api/playlists/${encodeURIComponent(activePlaylist.id)}/decrypt`, { method: 'POST' });
+      if (r.status === 423) { openVaultModal(); return; }
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) { toast(`${d.affected || 0} média(s) déchiffré(s)`); await load(); }
+      else toast(d.error || 'Échec du déchiffrement', true);
     });
   }
   if (plArchiveBtn) {
@@ -1942,6 +2352,34 @@
     });
   }
   if (bulkPlaylistBtn) bulkPlaylistBtn.addEventListener('click', () => { if (selectedIds.size) openPlaylistModal([...selectedIds]); });
+  if (bulkEncryptBtn) {
+    bulkEncryptBtn.addEventListener('click', async () => {
+      if (!selectedIds.size) return;
+      const r = await fetch('/api/tube/bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'encrypt', ids: [...selectedIds] }),
+      });
+      if (r.status === 423) { openVaultModal(); return; }
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) { toast(`${d.affected || 0} média(s) chiffré(s)`); setSelectMode(false); await load(); }
+      else toast(d.error || 'Échec du chiffrement', true);
+    });
+  }
+  if (bulkDecryptBtn) {
+    bulkDecryptBtn.addEventListener('click', async () => {
+      if (!selectedIds.size) return;
+      const r = await fetch('/api/tube/bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'decrypt', ids: [...selectedIds] }),
+      });
+      if (r.status === 423) { openVaultModal(); return; }
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) { toast(`${d.affected || 0} média(s) déchiffré(s)`); setSelectMode(false); await load(); }
+      else toast(d.error || 'Échec du déchiffrement', true);
+    });
+  }
   if (bulkArchiveBtn) bulkArchiveBtn.addEventListener('click', () => { if (selectedIds.size) openArchiveModal('export', 'selected'); });
   if (bulkTagBtn) {
     bulkTagBtn.addEventListener('click', async () => {
@@ -2046,6 +2484,7 @@
       closeSidebar();
       closePlaylistModal();
       closeArchiveModal();
+      closeVaultModal();
       closeLightbox();
       if (plShareModal) plShareModal.classList.add('hidden');
       document.body.classList.remove('search-open');

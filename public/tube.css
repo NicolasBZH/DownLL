@@ -1380,3 +1380,95 @@ body.has-audio-bar .yt-main { padding-bottom: 110px; }
   .yt-col-card { flex: 0 0 132px; }
   .yt-arc-tabs { grid-template-columns: 1fr; }
 }
+
+/* --- Coffre-fort & médias chiffrés --- */
+.yt-vault-btn.is-unlocked {
+  border-color: rgba(43, 166, 64, 0.65);
+  color: #7ee787;
+}
+.yt-vault-btn.is-locked {
+  border-color: rgba(245, 158, 11, 0.65);
+  color: #fbbf24;
+}
+.yt-enc-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  background: rgba(0, 0, 0, 0.78);
+  color: #fbbf24;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  pointer-events: none;
+  z-index: 2;
+}
+.yt-thumb-placeholder.is-locked {
+  background: linear-gradient(135deg, #2d1f0e, #1a1820);
+  color: #fbbf24;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.yt-card-lock {
+  position: absolute;
+  top: 8px;
+  right: 106px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font-size: 13px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .15s;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.yt-card:hover .yt-card-lock,
+.yt-card:focus-within .yt-card-lock { opacity: 1; }
+.yt-card-lock:hover { background: rgba(245, 158, 11, 0.9); }
+.yt-vault-stats {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.04);
+  padding: 9px 12px;
+  border-radius: 10px;
+}
+.yt-vault-warn {
+  margin: 0;
+  font-size: 12px;
+  color: #fbbf24;
+  line-height: 1.4;
+}
+.yt-watch-locked {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 260px;
+  background: linear-gradient(135deg, #23190c, #141418);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  border-radius: 12px;
+  padding: 24px;
+  text-align: center;
+}
+.yt-watch-locked form {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: 100%;
+  max-width: 360px;
+}
+@media (max-width: 800px) {
+  .yt-card-lock { opacity: 1; right: 110px; }
+}

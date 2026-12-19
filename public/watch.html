@@ -76,6 +76,9 @@
             <button id="ytAddPlaylist" class="yt-btn" type="button" title="Ajouter à une playlist">
               <span>📋 + Playlist</span>
             </button>
+            <button id="ytEncryptToggle" class="yt-btn hidden" type="button" title="Chiffrer ou déchiffrer ce média">
+              <span>🔒 Chiffrer</span>
+            </button>
             <button id="ytProfileShare" class="yt-btn" type="button" title="Partager à d'autres profils">
               <span>👥 Profils</span>
             </button>
@@ -180,6 +183,7 @@
         var missing = document.getElementById('ytMissing');
         var favBtn = document.getElementById('ytFav');
         var addPlaylistBtn = document.getElementById('ytAddPlaylist');
+        var encryptToggleBtn = document.getElementById('ytEncryptToggle');
         var plModal = document.getElementById('ytPlaylistModal');
         var plModalClose = document.getElementById('ytPlModalClose');
         var plModalList = document.getElementById('ytPlModalList');
@@ -431,8 +435,81 @@
               showMissing();
               return;
             }
+            var isEncrypted = !!v.encrypted;
+            if (v.vaultLocked && playerWrap) {
+              var lk = document.createElement('div');
+              lk.className = 'yt-watch-locked';
+              var lt = document.createElement('h3');
+              lt.style.margin = '0';
+              lt.textContent = '🔒 Coffre verrouillé';
+              var lp = document.createElement('p');
+              lp.style.cssText = 'margin:0;color:var(--muted);font-size:13.5px;';
+              lp.textContent = 'Saisis le mot de passe de ton coffre pour lire ce média chiffré.';
+              var lf = document.createElement('form');
+              var li = document.createElement('input');
+              li.type = 'password';
+              li.className = 'yt-modal-input';
+              li.placeholder = 'Mot de passe du coffre';
+              li.required = true;
+              var lb = document.createElement('button');
+              lb.type = 'submit';
+              lb.className = 'yt-btn yt-btn-primary';
+              lb.textContent = 'Déverrouiller';
+              var le = document.createElement('p');
+              le.className = 'yt-error hidden';
+              lf.append(li, lb);
+              lf.addEventListener('submit', function (ev) {
+                ev.preventDefault();
+                lb.disabled = true;
+                le.classList.add('hidden');
+                fetch('/api/vault/unlock', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ password: li.value })
+                })
+                  .then(function (ur) { return ur.json().then(function (uj) { return { ok: ur.ok, d: uj }; }); })
+                  .then(function (res) {
+                    if (!res.ok) throw new Error((res.d && res.d.error) || 'Mot de passe incorrect.');
+                    location.reload();
+                  })
+                  .catch(function (ex) {
+                    le.textContent = ex.message;
+                    le.classList.remove('hidden');
+                    lb.disabled = false;
+                  });
+              });
+              lk.append(lt, lp, lf, le);
+              playerWrap.innerHTML = '';
+              playerWrap.appendChild(lk);
+              hasThumb = true;
+            }
+            if (isOwner && encryptToggleBtn) {
+              encryptToggleBtn.classList.remove('hidden');
+              encryptToggleBtn.querySelector('span').textContent = isEncrypted ? '🔓 Déchiffrer' : '🔒 Chiffrer';
+              encryptToggleBtn.onclick = function () {
+                encryptToggleBtn.disabled = true;
+                var action = isEncrypted ? 'decrypt' : 'encrypt';
+                fetch('/api/tube/' + encodeURIComponent(id) + '/' + action, { method: 'POST' })
+                  .then(function (er) { return er.json().then(function (ej) { return { status: er.status, ok: er.ok, d: ej }; }); })
+                  .then(function (res) {
+                    if (res.status === 423) {
+                      errEl.textContent = (res.d && res.d.error) || 'Déverrouille ton coffre dans /tube.';
+                      errEl.classList.remove('hidden');
+                      encryptToggleBtn.disabled = false;
+                      return;
+                    }
+                    if (!res.ok) throw new Error((res.d && res.d.error) || 'Échec.');
+                    location.reload();
+                  })
+                  .catch(function (ex) {
+                    errEl.textContent = ex.message;
+                    errEl.classList.remove('hidden');
+                    encryptToggleBtn.disabled = false;
+                  });
+              };
+            }
             var mediaType = v.mediaType || 'video';
-            if (mediaType === 'photo' && playerWrap) {
+            if (!v.vaultLocked && mediaType === 'photo' && playerWrap) {
               var pw = document.createElement('div');
               pw.className = 'yt-photo-watch';
               var pi = document.createElement('img');

@@ -13,7 +13,10 @@ Site de téléchargement vidéo (**MP4**) basé sur [yt-dlp](https://github.com/
   photo avec diaporama, partage inter-profils), visionneuse photo (**Lightbox**),
   mini-lecteur **audio** persistant, **import de dossiers** et **archives**
   (dé-archivage et re-archivage **ZIP**, **TAR**, **TAR.GZ**, **7Z**, **RAR**
-  selon les outils installés), lecteur vidéo personnalisé compatible mobile (double-tap `±10s`, appui long `2×`,
+  et format chiffré natif **`.dlenc` AES-256-GCM**), **coffre-fort chiffré à
+  la demande** (`AES-256-CTR` + `HMAC-SHA256`, streaming `Range` à la volée,
+  par média, par playlist/dossier, en sélection multiple ou en mode profil
+  chiffré automatique), lecteur vidéo personnalisé compatible mobile (double-tap `±10s`, appui long `2×`,
   verrouillage d'écran, minuteur, aperçu storyboard, sous-titres `.vtt`/`.srt`),
   favoris, tags/collections, extraction **MP3**, découpe **Clip**, sélection
   multiple et import multi-fichiers par glisser-déposer (`.mp4`, `.mkv`, `.webm`,
