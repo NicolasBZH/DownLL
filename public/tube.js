@@ -26,6 +26,9 @@
   const homeViewBtn = document.getElementById('ytHomeViewBtn');
   const vaultBtn = document.getElementById('ytVaultBtn');
   const usageEl = document.getElementById('ytUsage');
+  const importMenuBtn = document.getElementById('ytImportMenuBtn');
+  const importMenuLabel = document.getElementById('ytImportMenuLabel');
+  const importMenu = document.getElementById('ytImportMenu');
   const importBtn = document.getElementById('ytImportBtn');
   const importFile = document.getElementById('ytImportFile');
   const importFolderBtn = document.getElementById('ytImportFolderBtn');
@@ -54,6 +57,7 @@
   const plDesc = document.getElementById('ytPlDesc');
   const plMeta = document.getElementById('ytPlMeta');
   const plPlayBtn = document.getElementById('ytPlPlay');
+  const plAddItemsBtn = document.getElementById('ytPlAddItems');
   const plShuffleBtn = document.getElementById('ytPlShuffle');
   const plEncryptBtn = document.getElementById('ytPlEncrypt');
   const plDecryptBtn = document.getElementById('ytPlDecrypt');
@@ -67,9 +71,28 @@
   const plModal = document.getElementById('ytPlaylistModal');
   const plModalTitle = document.getElementById('ytPlModalTitle');
   const plModalClose = document.getElementById('ytPlModalClose');
+  const plModalSearch = document.getElementById('ytPlModalSearch');
   const plModalList = document.getElementById('ytPlModalList');
   const plModalForm = document.getElementById('ytPlModalForm');
   const plModalNewName = document.getElementById('ytPlModalNewName');
+  const plModalKind = document.getElementById('ytPlModalKind');
+  const plModalDone = document.getElementById('ytPlModalDone');
+
+  // Modal sélecteur de médias (depuis une playlist active)
+  const pickerModal = document.getElementById('ytPickerModal');
+  const pickerClose = document.getElementById('ytPickerClose');
+  const pickerCancel = document.getElementById('ytPickerCancel');
+  const pickerSearch = document.getElementById('ytPickerSearch');
+  const pickerType = document.getElementById('ytPickerType');
+  const pickerSelectAll = document.getElementById('ytPickerSelectAll');
+  const pickerList = document.getElementById('ytPickerList');
+  const pickerSave = document.getElementById('ytPickerSave');
+
+  // Menu d'actions carte (popover / bottom-sheet)
+  const cardMenu = document.getElementById('ytCardMenu');
+  const cardMenuTitle = document.getElementById('ytCardMenuTitle');
+  const cardMenuClose = document.getElementById('ytCardMenuClose');
+  const cardMenuList = document.getElementById('ytCardMenuList');
 
   // Modal partage playlist
   const plShareModal = document.getElementById('ytPlShareModal');
@@ -171,7 +194,223 @@
   let audioShuffle = false;
   let audioLoop = false;
 
-  const KIND_ICON = { video: '🎬', audio: '🎵', photo: '🖼', mixed: '📋' };
+  const SVG_ICONS = {
+    video: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><polygon points="10 9 15 12 10 15 10 9"/></svg>',
+    music: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
+    photo: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>',
+    playlist: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 6h10M11 12h10M11 18h10M4 15v6M1 18h6"/></svg>',
+    list: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>',
+    folder: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>',
+    lock: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+    unlock: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>',
+    star: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+    starFill: '<svg class="yt-ico" viewBox="0 0 24 24" fill="#ffd54f" stroke="#ffd54f" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+    share: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+    edit: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>',
+    trash: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>',
+    play: '<svg class="yt-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
+    pause: '<svg class="yt-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>',
+    more: '<svg class="yt-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>',
+    clock: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+    sparkles: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3z"/></svg>',
+    bolt: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
+    sections: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>',
+    grid: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>',
+    library: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+    plus: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+  };
+
+  function iconSpan(name, cls = '') {
+    const sp = document.createElement('span');
+    sp.className = cls || 'yt-side-pl-icon';
+    sp.innerHTML = SVG_ICONS[name] || SVG_ICONS.list;
+    return sp;
+  }
+
+  function setBtnIconLabel(btn, iconName, label) {
+    if (!btn) return;
+    btn.innerHTML = SVG_ICONS[iconName] || '';
+    const sp = document.createElement('span');
+    sp.textContent = label;
+    btn.appendChild(sp);
+  }
+
+  function closeImportMenu() {
+    if (importMenu) importMenu.classList.add('hidden');
+    if (importMenuBtn) importMenuBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function closeCardMenu() {
+    if (cardMenu) cardMenu.classList.add('hidden');
+  }
+
+  function openCardMenu(v) {
+    if (!cardMenu || !cardMenuList || !v) return;
+    const isOwner = v.isOwner !== false;
+    cardMenuTitle.textContent = v.title || 'Média';
+    cardMenuList.innerHTML = '';
+
+    const addItem = (iconName, title, sub, onClick, isDanger = false) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'yt-menu-item' + (isDanger ? ' is-danger' : '');
+      btn.innerHTML = SVG_ICONS[iconName] || '';
+      const txt = document.createElement('span');
+      txt.className = 'yt-menu-text';
+      const st = document.createElement('strong');
+      st.textContent = title;
+      txt.appendChild(st);
+      if (sub) {
+        const sm = document.createElement('small');
+        sm.textContent = sub;
+        txt.appendChild(sm);
+      }
+      btn.appendChild(txt);
+      btn.addEventListener('click', () => {
+        closeCardMenu();
+        onClick();
+      });
+      cardMenuList.appendChild(btn);
+    };
+
+    addItem('playlist', mediaTypeOf(v) === 'photo' ? 'Ajouter à un album' : 'Ajouter à une playlist', 'Organiser dans un dossier', () => openPlaylistModal([v.id]));
+
+    if (isOwner) {
+      addItem(v.favorite ? 'starFill' : 'star', v.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris', '', async () => {
+        const r = await fetch('/api/tube/' + encodeURIComponent(v.id), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ favorite: !v.favorite }),
+        });
+        if (r.ok) {
+          toast(v.favorite ? 'Retiré des favoris' : 'Ajouté aux favoris');
+          load();
+        }
+      });
+
+      addItem(v.encrypted ? 'unlock' : 'lock', v.encrypted ? 'Déchiffrer' : 'Chiffrer (AES-256)', v.encrypted ? 'Remettre en clair sur disque' : 'Protéger dans le coffre', async () => {
+        const r = await fetch(`/api/tube/${encodeURIComponent(v.id)}/${v.encrypted ? 'decrypt' : 'encrypt'}`, { method: 'POST' });
+        if (r.status === 423) { openVaultModal(); return; }
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { toast(d.error || 'Échec.', true); return; }
+        toast(v.encrypted ? 'Média déchiffré' : 'Média chiffré (AES-256)');
+        await load();
+      });
+
+      addItem('share', 'Partager à un profil', '', () => {
+        if (window.DownLLProfiles) window.DownLLProfiles.openShareModal([v.id], v.sharedWith || [], () => load());
+      });
+
+      addItem('edit', 'Renommer', '', async () => {
+        const next = prompt('Nouveau titre :', v.title);
+        if (!next || !next.trim() || next.trim() === v.title) return;
+        const r = await fetch('/api/tube/' + encodeURIComponent(v.id), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: next.trim() }),
+        });
+        if (r.ok) load();
+      });
+    }
+
+    addItem('trash', isOwner ? 'Supprimer définitivement' : 'Retirer de ma bibliothèque', '', async () => {
+      const q = isOwner
+        ? 'Supprimer définitivement \u00ab ' + v.title + ' \u00bb ?'
+        : 'Retirer \u00ab ' + v.title + ' \u00bb de ta bibliothèque ?';
+      if (!confirm(q)) return;
+      const r = await fetch('/api/tube/' + encodeURIComponent(v.id), { method: 'DELETE' });
+      if (r.ok) load();
+    }, true);
+
+    cardMenu.classList.remove('hidden');
+  }
+
+  let pickerSelectedIds = new Set();
+  function closePickerModal() {
+    if (pickerModal) pickerModal.classList.add('hidden');
+    pickerSelectedIds.clear();
+  }
+
+  function updatePickerSaveBtn() {
+    if (pickerSave) {
+      pickerSave.textContent = `Ajouter (${pickerSelectedIds.size})`;
+      pickerSave.disabled = pickerSelectedIds.size === 0;
+    }
+  }
+
+  function renderPickerList() {
+    if (!pickerList || !activePlaylist) return;
+    const existing = new Set(activePlaylist.items || []);
+    const q = ((pickerSearch && pickerSearch.value) || '').trim().toLowerCase();
+    const tFilter = (pickerType && pickerType.value) || 'all';
+    const candidates = allVideos.filter((v) => {
+      if (existing.has(v.id)) return false;
+      if (tFilter !== 'all' && mediaTypeOf(v) !== tFilter) return false;
+      if (q && !(v.title || '').toLowerCase().includes(q) && !(v.folder || '').toLowerCase().includes(q)) return false;
+      return true;
+    });
+    pickerList.innerHTML = '';
+    if (pickerSelectAll) {
+      const allSel = candidates.length > 0 && candidates.every((c) => pickerSelectedIds.has(c.id));
+      pickerSelectAll.checked = allSel;
+      pickerSelectAll.disabled = candidates.length === 0;
+    }
+    if (!candidates.length) {
+      const emptyP = document.createElement('p');
+      emptyP.style.cssText = 'color:var(--yt-muted);font-size:13px;padding:12px 4px;margin:0;';
+      emptyP.textContent = 'Aucun autre média disponible pour ce filtre.';
+      pickerList.appendChild(emptyP);
+      updatePickerSaveBtn();
+      return;
+    }
+    for (const v of candidates) {
+      const row = document.createElement('label');
+      row.className = 'yt-picker-row';
+      const chk = document.createElement('input');
+      chk.type = 'checkbox';
+      chk.checked = pickerSelectedIds.has(v.id);
+      chk.addEventListener('change', () => {
+        if (chk.checked) pickerSelectedIds.add(v.id);
+        else pickerSelectedIds.delete(v.id);
+        updatePickerSaveBtn();
+      });
+      const thumb = document.createElement('div');
+      thumb.className = 'yt-picker-thumb';
+      if (v.thumb && !v.vaultLocked) {
+        const img = document.createElement('img');
+        img.src = v.thumb;
+        img.alt = '';
+        img.loading = 'lazy';
+        thumb.appendChild(img);
+      } else {
+        thumb.innerHTML = SVG_ICONS[mediaTypeOf(v) === 'audio' ? 'music' : mediaTypeOf(v) === 'photo' ? 'photo' : 'video'];
+      }
+      const info = document.createElement('div');
+      info.className = 'yt-pl-row-info';
+      const nm = document.createElement('div');
+      nm.className = 'yt-pl-row-name';
+      nm.textContent = v.title;
+      const meta = document.createElement('div');
+      meta.className = 'yt-pl-row-meta';
+      meta.textContent = [v.folder || v.category, fmtSize(v.size)].filter(Boolean).join(' · ');
+      info.append(nm, meta);
+      row.append(chk, thumb, info);
+      pickerList.appendChild(row);
+    }
+    updatePickerSaveBtn();
+  }
+
+  function openPickerModal() {
+    if (!pickerModal || !activePlaylist) return;
+    pickerSelectedIds.clear();
+    if (pickerSearch) pickerSearch.value = '';
+    const k = kindOfPlaylist(activePlaylist);
+    if (pickerType) pickerType.value = ['photo', 'audio', 'video'].includes(k) ? k : 'all';
+    renderPickerList();
+    pickerModal.classList.remove('hidden');
+  }
+
+  const KIND_ICON = { video: 'video', audio: 'music', photo: 'photo', mixed: 'list' };
   const KIND_LABEL = { video: 'Playlist vidéo', audio: 'Playlist musique', photo: 'Album / Dossier photo', mixed: 'Playlist mixte' };
   const SUPPORTED_EXT_RE = /\.(mp4|mkv|webm|mov|m4v|avi|ts|flv|mp3|m4a|ogg|opus|wav|flac|jpg|jpeg|jfif|png|webp|gif|avif|bmp|tif|tiff|heic|heif|svg|ico)$/i;
   const ARCHIVE_EXT_RE = /\.(zip|cbz|rar|cbr|7z|tar|tgz|tar\.gz|tar\.bz2|tar\.xz|dlenc)$/i;
@@ -346,7 +585,13 @@
     tw.className = 'yt-home-title-wrap';
     const h = document.createElement('h2');
     h.className = 'yt-home-title';
-    h.textContent = `${icon ? icon + ' ' : ''}${title}`;
+    if (icon && SVG_ICONS[icon]) {
+      const ic = document.createElement('span');
+      ic.style.cssText = 'display:inline-flex;vertical-align:-3px;margin-right:7px;opacity:.9;';
+      ic.innerHTML = SVG_ICONS[icon];
+      h.appendChild(ic);
+    }
+    h.appendChild(document.createTextNode(title));
     const cnt = document.createElement('span');
     cnt.className = 'yt-group-count';
     cnt.textContent = String(totalCount != null ? totalCount : items.length);
@@ -407,7 +652,7 @@
     if (inProgress.length) {
       grid.appendChild(
         buildShelfSection({
-          icon: '▶',
+          icon: 'play',
           title: 'Reprendre la lecture',
           items: inProgress,
           totalCount: inProgress.length,
@@ -419,7 +664,7 @@
     if (recent.length) {
       grid.appendChild(
         buildShelfSection({
-          icon: '🕒',
+          icon: 'clock',
           title: 'Derniers ajouts',
           items: recent,
           totalCount: list.length,
@@ -438,7 +683,7 @@
     if (favsAll.length) {
       grid.appendChild(
         buildShelfSection({
-          icon: '★',
+          icon: 'starFill',
           title: 'Favoris',
           items: favsAll.slice(0, 8),
           totalCount: favsAll.length,
@@ -451,12 +696,12 @@
     if (suggestions.length >= 2) {
       grid.appendChild(
         buildShelfSection({
-          icon: '✨',
+          icon: 'sparkles',
           title: 'Suggestions pour toi',
           items: suggestions,
           totalCount: suggestions.length,
           extraAction: {
-            label: '↻ Actualiser',
+            label: 'Actualiser',
             onClick: () => {
               suggestionSeed += 1;
               render();
@@ -472,7 +717,7 @@
     if (shortsAll.length) {
       grid.appendChild(
         buildShelfSection({
-          icon: '⚡',
+          icon: 'bolt',
           title: 'Shorts',
           items: shortsAll.slice(0, 10),
           totalCount: shortsAll.length,
@@ -485,12 +730,12 @@
     if (audioAll.length) {
       grid.appendChild(
         buildShelfSection({
-          icon: '🎵',
+          icon: 'music',
           title: 'Musiques & Podcasts',
           items: audioAll.slice(0, 8),
           totalCount: audioAll.length,
           extraAction: {
-            label: '▶ Tout écouter',
+            label: 'Tout écouter',
             onClick: () => playAudioTrack(audioAll[0], audioAll),
           },
           onMore: () => activateFilterChip('audio'),
@@ -502,13 +747,13 @@
     if (photoAll.length) {
       grid.appendChild(
         buildShelfSection({
-          icon: '🖼',
+          icon: 'photo',
           title: 'Photos récentes',
           items: photoAll.slice(0, 10),
           totalCount: photoAll.length,
           compact: true,
           extraAction: {
-            label: '▶ Diaporama',
+            label: 'Diaporama',
             onClick: () => openLightbox(photoAll[0], photoAll, true),
           },
           onMore: () => activateFilterChip('photo'),
@@ -520,7 +765,7 @@
     if (sharedAll.length) {
       grid.appendChild(
         buildShelfSection({
-          icon: '👥',
+          icon: 'share',
           title: 'Partagés avec moi',
           items: sharedAll.slice(0, 8),
           totalCount: sharedAll.length,
@@ -538,7 +783,10 @@
     allTw.className = 'yt-home-title-wrap';
     const allTitle = document.createElement('h2');
     allTitle.className = 'yt-home-title';
-    allTitle.textContent = '📚 Toute la bibliothèque';
+    const libIc = document.createElement('span');
+    libIc.style.cssText = 'display:inline-flex;vertical-align:-3px;margin-right:7px;opacity:.9;';
+    libIc.innerHTML = SVG_ICONS.library;
+    allTitle.append(libIc, document.createTextNode('Toute la bibliothèque'));
     const allCnt = document.createElement('span');
     allCnt.className = 'yt-group-count';
     allCnt.textContent = String(list.length);
@@ -598,14 +846,14 @@
     if (!vaultBtn) return;
     vaultBtn.classList.remove('is-locked', 'is-unlocked');
     if (!vaultStatus.configured) {
-      vaultBtn.textContent = '🔒 Coffre';
+      setBtnIconLabel(vaultBtn, 'lock', 'Coffre');
       vaultBtn.title = 'Configurer le chiffrement à la demande';
     } else if (vaultStatus.unlocked) {
-      vaultBtn.textContent = '🔓 Coffre';
+      setBtnIconLabel(vaultBtn, 'unlock', 'Coffre');
       vaultBtn.title = 'Coffre déverrouillé (cliquer pour gérer / verrouiller)';
       vaultBtn.classList.add('is-unlocked');
     } else {
-      vaultBtn.textContent = '🔒 Verrouillé';
+      setBtnIconLabel(vaultBtn, 'lock', 'Verrouillé');
       vaultBtn.title = 'Coffre verrouillé — cliquer pour déverrouiller';
       vaultBtn.classList.add('is-locked');
     }
@@ -985,8 +1233,7 @@
     b.type = 'button';
     b.className = 'yt-side-pl' + (p.id === activePlaylistId ? ' active' : '');
     b.title = p.name;
-    const ic = document.createElement('span');
-    ic.textContent = p.isOwner === false ? '👥' : (KIND_ICON[kindOfPlaylist(p)] || '📋');
+    const ic = iconSpan(p.isOwner === false ? 'share' : (KIND_ICON[kindOfPlaylist(p)] || 'list'));
     const nm = document.createElement('span');
     nm.className = 'yt-side-pl-name';
     nm.textContent = p.name;
@@ -1055,7 +1302,7 @@
         img.loading = 'lazy';
         cover.appendChild(img);
       } else {
-        cover.textContent = KIND_ICON[kindOfPlaylist(p)] || '📋';
+        cover.innerHTML = SVG_ICONS[KIND_ICON[kindOfPlaylist(p)] || 'list'];
       }
       const body = document.createElement('div');
       body.className = 'yt-col-body';
@@ -1092,10 +1339,9 @@
     plHeader.classList.remove('hidden');
     const isOwner = activePlaylist.isOwner !== false;
     const kind = kindOfPlaylist(activePlaylist);
-    if (plEyebrow) plEyebrow.textContent = `${KIND_ICON[kind] || '📋'} ${KIND_LABEL[kind] || 'Playlist'}`;
+    if (plEyebrow) plEyebrow.textContent = KIND_LABEL[kind] || 'Playlist';
     if (plPlayBtn) {
-      plPlayBtn.textContent =
-        kind === 'photo' ? '▶ Diaporama' : kind === 'audio' ? '▶ Tout écouter' : '▶ Tout lire';
+      setBtnIconLabel(plPlayBtn, 'play', kind === 'photo' ? 'Diaporama' : kind === 'audio' ? 'Tout écouter' : 'Tout lire');
     }
     plTitle.textContent = activePlaylist.name;
     if (activePlaylist.description) {
@@ -1150,6 +1396,7 @@
   function openPlaylistModal(targetIds) {
     plModalTargetIds = [...new Set((targetIds || []).filter(Boolean))];
     if (!plModal || !plModalTargetIds.length) return;
+    if (plModalSearch) plModalSearch.value = '';
     const targetKind = inferKindFromIds(plModalTargetIds);
     plModalTitle.textContent =
       plModalTargetIds.length > 1
@@ -1161,6 +1408,7 @@
             : 'Ajouter à une playlist';
     renderPlaylistModalList();
     plModal.classList.remove('hidden');
+    if (plModalSearch) setTimeout(() => plModalSearch.focus(), 30);
   }
 
   function closePlaylistModal() {
@@ -1171,9 +1419,11 @@
   function renderPlaylistModalList() {
     if (!plModalList) return;
     plModalList.innerHTML = '';
+    const q = ((plModalSearch && plModalSearch.value) || '').trim().toLowerCase();
     const targetKind = inferKindFromIds(plModalTargetIds);
     const owned = playlists
       .filter((p) => p.isOwner !== false)
+      .filter((p) => !q || (p.name || '').toLowerCase().includes(q))
       .sort((a, b) => {
         const aMatch = kindOfPlaylist(a) === targetKind ? 0 : 1;
         const bMatch = kindOfPlaylist(b) === targetKind ? 0 : 1;
@@ -1182,18 +1432,25 @@
       });
     if (!owned.length) {
       const p = document.createElement('p');
-      p.style.cssText = 'color:var(--muted);font-size:13px;margin:6px 0;';
-      p.textContent = 'Aucune playlist / dossier pour le moment — créez-en un ci-dessous.';
+      p.style.cssText = 'color:var(--yt-muted);font-size:13px;margin:6px 0;';
+      p.textContent = q
+        ? `Aucune playlist trouvée pour « ${q} ».`
+        : 'Aucune playlist / dossier pour le moment — créez-en un ci-dessous.';
       plModalList.appendChild(p);
       return;
     }
     for (const pl of owned) {
       const row = document.createElement('label');
-      row.className = 'yt-pl-modal-row';
+      const itemsSet = new Set(pl.items || []);
+      const inCount = plModalTargetIds.filter((id) => itemsSet.has(id)).length;
+      const allIn = inCount === plModalTargetIds.length && plModalTargetIds.length > 0;
+      const partial = inCount > 0 && inCount < plModalTargetIds.length;
+      row.className = 'yt-pl-modal-row' + (allIn ? ' is-active' : '');
+
       const chk = document.createElement('input');
       chk.type = 'checkbox';
-      const allIn = plModalTargetIds.every((id) => (pl.items || []).includes(id));
       chk.checked = allIn;
+      chk.indeterminate = partial;
       chk.addEventListener('change', async () => {
         chk.disabled = true;
         try {
@@ -1207,6 +1464,8 @@
           const d = await r.json();
           pl.items = d.playlist.items;
           pl.itemCount = d.playlist.itemCount;
+          row.classList.toggle('is-active', chk.checked);
+          cnt.textContent = `${KIND_LABEL[kindOfPlaylist(pl)] || 'Playlist'} · ${pl.itemCount}`;
           if (activePlaylistId === pl.id) await loadActivePlaylist(pl.id);
           renderSidebarPlaylists();
           renderCollectionsStrip();
@@ -1219,13 +1478,30 @@
           chk.disabled = false;
         }
       });
-      const txt = document.createElement('span');
-      txt.style.flex = '1';
-      txt.textContent = `${KIND_ICON[kindOfPlaylist(pl)] || '📋'} ${pl.name}`;
+
+      const th = document.createElement('span');
+      th.className = 'yt-pl-row-thumb';
+      if (pl.coverUrl) {
+        const img = document.createElement('img');
+        img.src = pl.coverUrl;
+        img.alt = '';
+        th.appendChild(img);
+      } else {
+        th.innerHTML = SVG_ICONS[KIND_ICON[kindOfPlaylist(pl)] || 'list'];
+      }
+
+      const info = document.createElement('span');
+      info.className = 'yt-pl-row-info';
+      const nm = document.createElement('span');
+      nm.className = 'yt-pl-row-name';
+      nm.textContent = pl.name;
       const cnt = document.createElement('span');
-      cnt.className = 'yt-side-pl-count';
-      cnt.textContent = String(pl.itemCount != null ? pl.itemCount : (pl.items || []).length);
-      row.append(chk, txt, cnt);
+      cnt.className = 'yt-pl-row-meta';
+      const countNum = pl.itemCount != null ? pl.itemCount : (pl.items || []).length;
+      cnt.textContent = `${KIND_LABEL[kindOfPlaylist(pl)] || 'Playlist'} · ${countNum}`;
+      info.append(nm, cnt);
+
+      row.append(chk, th, info);
       plModalList.appendChild(row);
     }
   }
@@ -1438,7 +1714,7 @@
   // --- Lecteur audio persistant ----------------------------------------------
   function renderAudioState() {
     if (!abPlay || !audioEl) return;
-    abPlay.textContent = audioEl.paused ? '▶' : '⏸';
+    abPlay.innerHTML = audioEl.paused ? SVG_ICONS.play : SVG_ICONS.pause;
     if (abShuffle) abShuffle.setAttribute('aria-pressed', audioShuffle ? 'true' : 'false');
     if (abLoop) abLoop.setAttribute('aria-pressed', audioLoop ? 'true' : 'false');
   }
@@ -1840,7 +2116,7 @@
     if (v.vaultLocked) {
       const ph = document.createElement('div');
       ph.className = 'yt-thumb-placeholder is-locked';
-      ph.innerHTML = '<span style="font-size:34px">🔒</span><span>Verrouillé</span>';
+      ph.innerHTML = SVG_ICONS.lock + '<span>Verrouillé</span>';
       wrap.appendChild(ph);
     } else if (v.thumb) {
       const img = document.createElement('img');
@@ -1852,10 +2128,7 @@
     } else {
       const ph = document.createElement('div');
       ph.className = 'yt-thumb-placeholder' + (type === 'audio' ? ' is-audio' : '');
-      ph.innerHTML =
-        type === 'audio'
-          ? '<span style="font-size:44px">🎵</span>'
-          : '<svg viewBox="0 0 24 24" width="48" height="48"><path fill="currentColor" d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-11zm6.5 1.6v5.8l5-2.9-5-2.9z"/></svg>';
+      ph.innerHTML = SVG_ICONS[type === 'audio' ? 'music' : 'video'];
       wrap.appendChild(ph);
     }
 
@@ -1863,7 +2136,7 @@
       const tb = document.createElement('span');
       tb.className = 'yt-type-badge';
       tb.textContent =
-        type === 'photo' ? '🖼 Photo' : type === 'audio' ? '🎵 ' + (v.category || 'Musique') : v.category;
+        type === 'photo' ? 'Photo' : type === 'audio' ? (v.category || 'Musique') : v.category;
       wrap.appendChild(tb);
     }
 
@@ -1894,99 +2167,8 @@
     if (v.encrypted) {
       const eb = document.createElement('span');
       eb.className = 'yt-enc-badge';
-      eb.textContent = v.vaultLocked ? '🔒 Verrouillé' : '🔒';
+      eb.textContent = v.vaultLocked ? 'Verrouillé' : 'Chiffré';
       wrap.appendChild(eb);
-    }
-
-    if (isOwner) {
-      const lkBtn = document.createElement('button');
-      lkBtn.className = 'yt-card-lock';
-      lkBtn.type = 'button';
-      lkBtn.title = v.encrypted ? 'Déchiffrer ce média' : 'Chiffrer ce média';
-      lkBtn.textContent = v.encrypted ? '🔓' : '🔒';
-      lkBtn.addEventListener('click', async (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        lkBtn.disabled = true;
-        try {
-          const r = await fetch(`/api/tube/${encodeURIComponent(v.id)}/${v.encrypted ? 'decrypt' : 'encrypt'}`, { method: 'POST' });
-          if (r.status === 423) {
-            openVaultModal();
-            return;
-          }
-          const d = await r.json().catch(() => ({}));
-          if (!r.ok) throw new Error(d.error || 'Échec.');
-          toast(v.encrypted ? 'Média déchiffré' : 'Média chiffré (AES-256)');
-          await load();
-        } catch (ex) {
-          toast(ex.message, true);
-        } finally {
-          lkBtn.disabled = false;
-        }
-      });
-      wrap.appendChild(lkBtn);
-    }
-
-    const plAddBtn = document.createElement('button');
-    plAddBtn.className = 'yt-card-pl';
-    plAddBtn.type = 'button';
-    plAddBtn.title = type === 'photo' ? 'Ajouter à un album photo' : 'Ajouter à une playlist';
-    plAddBtn.textContent = '📋';
-    plAddBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      openPlaylistModal([v.id]);
-    });
-    wrap.appendChild(plAddBtn);
-
-    if (isOwner) {
-      const fav = document.createElement('button');
-      fav.className = 'yt-card-fav' + (v.favorite ? ' is-fav' : '');
-      fav.type = 'button';
-      fav.title = v.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris';
-      fav.textContent = v.favorite ? '\u2605' : '\u2606';
-      fav.addEventListener('click', async (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        fav.disabled = true;
-        try {
-          const r = await fetch('/api/tube/' + encodeURIComponent(v.id), {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ favorite: !v.favorite }),
-          });
-          if (!r.ok) throw new Error();
-          load();
-        } catch {
-          fav.disabled = false;
-        }
-      });
-      wrap.appendChild(fav);
-
-      const edit = document.createElement('button');
-      edit.className = 'yt-card-edit';
-      edit.type = 'button';
-      edit.title = 'Renommer';
-      edit.textContent = '\u270E';
-      edit.addEventListener('click', async (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const next = prompt('Nouveau titre :', v.title);
-        if (!next || !next.trim() || next.trim() === v.title) return;
-        edit.disabled = true;
-        try {
-          const r = await fetch('/api/tube/' + encodeURIComponent(v.id), {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ title: next.trim() }),
-          });
-          if (!r.ok) throw new Error();
-          load();
-        } catch {
-          edit.disabled = false;
-        }
-      });
-      wrap.appendChild(edit);
     }
 
     if (activePlaylist && activePlaylist.isOwner !== false && idxInList >= 0 && !search.value.trim()) {
@@ -2023,38 +2205,16 @@
       });
       reorder.append(up, down, rm);
       wrap.appendChild(reorder);
-    } else {
-      const del = document.createElement('button');
-      del.className = 'yt-card-delete';
-      del.type = 'button';
-      del.title = isOwner ? 'Supprimer' : 'Retirer de ma bibliothèque';
-      del.textContent = '\u2715';
-      del.addEventListener('click', async (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const q = isOwner
-          ? 'Supprimer définitivement \u00ab ' + v.title + ' \u00bb ?'
-          : 'Retirer \u00ab ' + v.title + ' \u00bb de ta bibliothèque ?';
-        if (!confirm(q)) return;
-        del.disabled = true;
-        try {
-          const r = await fetch('/api/tube/' + encodeURIComponent(v.id), { method: 'DELETE' });
-          if (!r.ok) throw new Error();
-          load();
-        } catch {
-          del.disabled = false;
-        }
-      });
-      wrap.appendChild(del);
     }
 
     const row = document.createElement('div');
     row.className = 'yt-card-row';
 
     const avatar = document.createElement('div');
-    avatar.className = 'yt-avatar';
-    avatar.textContent =
-      type === 'photo' ? '🖼' : type === 'audio' ? '🎵' : (v.title || '?').trim().charAt(0).toUpperCase();
+    avatar.className = 'yt-avatar is-' + type;
+    if (type === 'photo') avatar.innerHTML = SVG_ICONS.photo;
+    else if (type === 'audio') avatar.innerHTML = SVG_ICONS.music;
+    else avatar.textContent = (v.title || '?').trim().charAt(0).toUpperCase();
 
     const info = document.createElement('div');
     info.className = 'yt-card-info';
@@ -2066,7 +2226,7 @@
     const meta = document.createElement('div');
     meta.className = 'yt-card-meta';
     meta.textContent = [
-      v.folder ? '📁 ' + v.folder : '',
+      v.folder || '',
       v.sourceSite && v.sourceSite !== 'local' ? v.sourceSite : '',
       fmtDate(v.addedAt),
       fmtSize(v.size),
@@ -2091,7 +2251,20 @@
       }
       info.appendChild(tagsBox);
     }
-    row.append(avatar, info);
+
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'yt-card-more';
+    moreBtn.title = 'Plus d’options';
+    moreBtn.setAttribute('aria-label', 'Actions pour ' + (v.title || 'ce média'));
+    moreBtn.innerHTML = SVG_ICONS.more;
+    moreBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openCardMenu(v);
+    });
+
+    row.append(avatar, info, moreBtn);
     a.append(wrap, row);
     return a;
   }
@@ -2206,7 +2379,7 @@
     if (homeViewBtn) {
       homeViewBtn.classList.toggle('hidden', !canShowHome);
       homeViewBtn.classList.toggle('active', homeSectionsMode);
-      homeViewBtn.textContent = homeSectionsMode ? '⊞ Sections' : '⊞ Grille';
+      setBtnIconLabel(homeViewBtn, homeSectionsMode ? 'sections' : 'grid', homeSectionsMode ? 'Sections' : 'Grille');
     }
 
     grid.innerHTML = '';
@@ -2326,9 +2499,9 @@
       xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name || 'media.mp4'));
       if (folderPath) xhr.setRequestHeader('X-Folder-Path', encodeURIComponent(folderPath));
       xhr.upload.onprogress = (ev) => {
-        if (ev.lengthComputable && importBtn) {
+        if (ev.lengthComputable && importMenuLabel) {
           const pct = Math.round((ev.loaded / ev.total) * 100);
-          importBtn.textContent = pct >= 100 ? `${labelPrefix} Traitement…` : `${labelPrefix} ${pct}%…`;
+          importMenuLabel.textContent = pct >= 100 ? `${labelPrefix}…` : `${labelPrefix} ${pct}%`;
         }
       };
       xhr.onload = () => {
@@ -2365,7 +2538,7 @@
       const { file, folder } = list[i];
       const effectiveFolder = createFolderPlaylists ? (folder || fallbackFolder) : folder;
       const prefix = list.length > 1 ? `Import ${i + 1}/${list.length}` : 'Import';
-      importBtn.textContent = `${prefix} 0%…`;
+      if (importMenuLabel) importMenuLabel.textContent = `${prefix}…`;
       const res = await uploadSingleFile(file, prefix, effectiveFolder);
       if (!res.ok) {
         errors.push(res.error);
@@ -2405,7 +2578,7 @@
     }
 
     importBtn.disabled = false;
-    importBtn.textContent = '⬆ Importer';
+    if (importMenuLabel) importMenuLabel.textContent = 'Importer';
     if (importFolderBtn) importFolderBtn.disabled = false;
     if (importFile) importFile.value = '';
     if (importFolder) importFolder.value = '';
@@ -2496,19 +2669,34 @@
         toast(e.message, true);
       } finally {
         autoOrgBtn.disabled = false;
-        autoOrgBtn.textContent = '✨ Auto-trier';
+        setBtnIconLabel(autoOrgBtn, 'sparkles', 'Auto-trier');
       }
     });
   }
 
+  if (importMenuBtn && importMenu) {
+    importMenuBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = importMenu.classList.contains('hidden');
+      importMenu.classList.toggle('hidden', !willOpen);
+      importMenuBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    });
+    document.addEventListener('click', (e) => {
+      if (!importMenu.contains(e.target) && e.target !== importMenuBtn) closeImportMenu();
+    });
+  }
+
+  if (cardMenuClose) cardMenuClose.addEventListener('click', closeCardMenu);
+  if (cardMenu) cardMenu.addEventListener('click', (e) => { if (e.target === cardMenu) closeCardMenu(); });
+
   if (importBtn && importFile) {
-    importBtn.addEventListener('click', () => importFile.click());
+    importBtn.addEventListener('click', () => { closeImportMenu(); importFile.click(); });
     importFile.addEventListener('change', () => {
       if (importFile.files && importFile.files.length) uploadFiles(importFile.files, false);
     });
   }
   if (importFolderBtn && importFolder) {
-    importFolderBtn.addEventListener('click', () => importFolder.click());
+    importFolderBtn.addEventListener('click', () => { closeImportMenu(); importFolder.click(); });
     importFolder.addEventListener('change', () => {
       if (importFolder.files && importFolder.files.length) uploadFiles(importFolder.files, true);
     });
@@ -2526,7 +2714,7 @@
   if (vaultModal) vaultModal.addEventListener('click', (e) => { if (e.target === vaultModal) closeVaultModal(); });
 
   // Archive modal events
-  if (archiveBtn) archiveBtn.addEventListener('click', () => openArchiveModal('import'));
+  if (archiveBtn) archiveBtn.addEventListener('click', () => { closeImportMenu(); openArchiveModal('import'); });
   if (arcClose) arcClose.addEventListener('click', closeArchiveModal);
   if (arcModal) arcModal.addEventListener('click', (e) => { if (e.target === arcModal) closeArchiveModal(); });
   if (arcTabImportBtn) arcTabImportBtn.addEventListener('click', () => switchArchiveTab('import'));
@@ -2710,25 +2898,79 @@
 
   // Modal ajout playlist events
   if (plModalClose) plModalClose.addEventListener('click', closePlaylistModal);
+  if (plModalDone) plModalDone.addEventListener('click', closePlaylistModal);
+  if (plModalSearch) plModalSearch.addEventListener('input', renderPlaylistModalList);
   if (plModal) plModal.addEventListener('click', (e) => { if (e.target === plModal) closePlaylistModal(); });
   if (plModalForm) {
     plModalForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const nm = (plModalNewName.value || '').trim();
       if (!nm) return;
-      const kind = inferKindFromIds(plModalTargetIds);
+      const chosenKind = plModalKind ? plModalKind.value : 'auto';
+      const kind = chosenKind === 'auto' ? inferKindFromIds(plModalTargetIds) : chosenKind;
       const r = await fetch('/api/playlists', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: nm, kind, items: plModalTargetIds }),
+        body: JSON.stringify({ name: nm, kind, items: plModalTargetIds, reuseExisting: true }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { toast(d.error || 'Échec création playlist', true); return; }
       plModalNewName.value = '';
+      if (plModalSearch) plModalSearch.value = '';
       toast(`Ajouté à « ${d.playlist.name} »`);
       await loadPlaylists();
       renderCollectionsStrip();
       renderPlaylistModalList();
+    });
+  }
+
+  // Modal sélecteur de médias depuis une playlist active
+  if (plAddItemsBtn) plAddItemsBtn.addEventListener('click', openPickerModal);
+  if (pickerClose) pickerClose.addEventListener('click', closePickerModal);
+  if (pickerCancel) pickerCancel.addEventListener('click', closePickerModal);
+  if (pickerModal) pickerModal.addEventListener('click', (e) => { if (e.target === pickerModal) closePickerModal(); });
+  if (pickerSearch) pickerSearch.addEventListener('input', renderPickerList);
+  if (pickerType) pickerType.addEventListener('change', renderPickerList);
+  if (pickerSelectAll) {
+    pickerSelectAll.addEventListener('change', () => {
+      if (!activePlaylist) return;
+      const existing = new Set(activePlaylist.items || []);
+      const q = ((pickerSearch && pickerSearch.value) || '').trim().toLowerCase();
+      const tFilter = (pickerType && pickerType.value) || 'all';
+      const candidates = allVideos.filter((v) => {
+        if (existing.has(v.id)) return false;
+        if (tFilter !== 'all' && mediaTypeOf(v) !== tFilter) return false;
+        if (q && !(v.title || '').toLowerCase().includes(q) && !(v.folder || '').toLowerCase().includes(q)) return false;
+        return true;
+      });
+      for (const c of candidates) {
+        if (pickerSelectAll.checked) pickerSelectedIds.add(c.id);
+        else pickerSelectedIds.delete(c.id);
+      }
+      renderPickerList();
+    });
+  }
+  if (pickerSave) {
+    pickerSave.addEventListener('click', async () => {
+      if (!activePlaylist || !pickerSelectedIds.size) return;
+      pickerSave.disabled = true;
+      try {
+        const r = await fetch('/api/playlists/' + encodeURIComponent(activePlaylist.id), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ addIds: [...pickerSelectedIds] }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || 'Échec de l’ajout');
+        toast(`${pickerSelectedIds.size} média(s) ajouté(s) à « ${activePlaylist.name} »`);
+        closePickerModal();
+        await loadActivePlaylist(activePlaylist.id);
+        await loadPlaylists();
+        render();
+      } catch (e) {
+        toast(e.message, true);
+        updatePickerSaveBtn();
+      }
     });
   }
 
@@ -2884,7 +3126,10 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeSidebar();
+      closeImportMenu();
+      closeCardMenu();
       closePlaylistModal();
+      closePickerModal();
       closeArchiveModal();
       closeVaultModal();
       closeLightbox();
