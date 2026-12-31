@@ -12,12 +12,6 @@
   const menuBtn = document.getElementById('ytMenuBtn');
   const sidebarBg = document.getElementById('ytSidebarBg');
   const sideHome = document.getElementById('ytSideHome');
-  const newPlaylistBtn = document.getElementById('ytNewPlaylistBtn');
-  const plListVideo = document.getElementById('ytPlListVideo');
-  const plListAudio = document.getElementById('ytPlListAudio');
-  const plListPhoto = document.getElementById('ytPlListPhoto');
-  const plListMixed = document.getElementById('ytPlListMixed');
-  const plMixedWrap = document.getElementById('ytPlMixedWrap');
   const collectionsStrip = document.getElementById('ytCollectionsStrip');
   const logoutBtn = document.getElementById('ytLogout');
   const sortEl = document.getElementById('ytSort');
@@ -63,6 +57,8 @@
   const plDecryptBtn = document.getElementById('ytPlDecrypt');
   const plArchiveBtn = document.getElementById('ytPlArchive');
   const plRenameBtn = document.getElementById('ytPlRename');
+  const plReorderBtn = document.getElementById('ytPlReorder');
+  const plCoverBtn = document.getElementById('ytPlCover');
   const plShareBtn = document.getElementById('ytPlShare');
   const plDeleteBtn = document.getElementById('ytPlDelete');
   const plCloseBtn = document.getElementById('ytPlClose');
@@ -165,6 +161,8 @@
 
   let allVideos = [];
   let playlists = [];
+  let plFolders = [];
+  let sharingPlaylist = null;
   let activePlaylist = null;
   let activePlaylistItems = [];
   let activePlaylistId = new URLSearchParams(location.search).get('playlist') || '';
@@ -223,13 +221,6 @@
     plus: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
   };
 
-  function iconSpan(name, cls = '') {
-    const sp = document.createElement('span');
-    sp.className = cls || 'yt-side-pl-icon';
-    sp.innerHTML = SVG_ICONS[name] || SVG_ICONS.list;
-    return sp;
-  }
-
   function setBtnIconLabel(btn, iconName, label) {
     if (!btn) return;
     btn.innerHTML = SVG_ICONS[iconName] || '';
@@ -247,34 +238,42 @@
     if (cardMenu) cardMenu.classList.add('hidden');
   }
 
+  const addItem = (iconName, title, sub, onClick, isDanger = false) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'yt-menu-item' + (isDanger ? ' is-danger' : '');
+    btn.innerHTML = SVG_ICONS[iconName] || window.DownLLUI.icon(iconName);
+    const txt = document.createElement('span');
+    txt.className = 'yt-menu-text';
+    const st = document.createElement('strong');
+    st.textContent = title;
+    txt.appendChild(st);
+    if (sub) {
+      const sm = document.createElement('small');
+      sm.textContent = sub;
+      txt.appendChild(sm);
+    }
+    btn.appendChild(txt);
+    btn.addEventListener('click', () => {
+      closeCardMenu();
+      onClick();
+    });
+    cardMenuList.appendChild(btn);
+  };
+
+  // Même menu d'actions pour les playlists : [icône, titre, détail, action, danger].
+  function openSheet(title, items) {
+    cardMenuTitle.textContent = title;
+    cardMenuList.innerHTML = '';
+    for (const it of items) addItem(...it);
+    cardMenu.classList.remove('hidden');
+  }
+
   function openCardMenu(v) {
     if (!cardMenu || !cardMenuList || !v) return;
     const isOwner = v.isOwner !== false;
     cardMenuTitle.textContent = v.title || 'Média';
     cardMenuList.innerHTML = '';
-
-    const addItem = (iconName, title, sub, onClick, isDanger = false) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'yt-menu-item' + (isDanger ? ' is-danger' : '');
-      btn.innerHTML = SVG_ICONS[iconName] || '';
-      const txt = document.createElement('span');
-      txt.className = 'yt-menu-text';
-      const st = document.createElement('strong');
-      st.textContent = title;
-      txt.appendChild(st);
-      if (sub) {
-        const sm = document.createElement('small');
-        sm.textContent = sub;
-        txt.appendChild(sm);
-      }
-      btn.appendChild(txt);
-      btn.addEventListener('click', () => {
-        closeCardMenu();
-        onClick();
-      });
-      cardMenuList.appendChild(btn);
-    };
 
     // Ordre de la playlist : le menu se rouvre pour enchaîner les déplacements.
     const pos = activePlaylist && activePlaylist.isOwner !== false
@@ -285,6 +284,17 @@
       const where = `Position ${pos + 1} sur ${total}`;
       if (pos > 0) addItem('up', 'Monter', where, () => move(-1));
       if (pos < total - 1) addItem('down', 'Descendre', where, () => move(1));
+      if (v.thumb && !v.vaultLocked) {
+        addItem('photo', 'Utiliser comme couverture', '', async () => {
+          const r = await fetch('/api/playlists/' + encodeURIComponent(activePlaylist.id), {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ coverId: v.id }),
+          });
+          if (r.ok) { toast('Couverture enregistrée'); await loadPlaylists(); render(); }
+          else toast('Échec de l’enregistrement', true);
+        });
+      }
       addItem('minus', 'Retirer de la playlist', 'Le média est conservé', () => removeFromActivePlaylist(v.id));
     }
 
@@ -1218,6 +1228,7 @@
       if (!r.ok) return;
       const d = await r.json();
       playlists = Array.isArray(d.playlists) ? d.playlists : [];
+      plFolders = Array.isArray(d.folders) ? d.folders : [];
       if (activePlaylistId) {
         const stillExists = playlists.some((p) => p.id === activePlaylistId);
         if (!stillExists) {
@@ -1258,49 +1269,31 @@
     render();
   }
 
-  function makeSidebarPlaylistBtn(p) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'yt-side-pl' + (p.id === activePlaylistId ? ' active' : '');
-    b.title = p.name;
-    const ic = iconSpan(p.isOwner === false ? 'share' : (KIND_ICON[kindOfPlaylist(p)] || 'list'));
-    const nm = document.createElement('span');
-    nm.className = 'yt-side-pl-name';
-    nm.textContent = p.name;
-    const ct = document.createElement('span');
-    ct.className = 'yt-side-pl-count';
-    ct.textContent = String(p.itemCount != null ? p.itemCount : (p.items || []).length);
-    b.append(ic, nm, ct);
-    b.addEventListener('click', () => openPlaylist(p.id));
-    return b;
-  }
-
-  function renderSidebarGroup(el, items, emptyText) {
-    if (!el) return;
-    el.innerHTML = '';
-    if (!items.length) {
-      if (emptyText) {
-        const hint = document.createElement('div');
-        hint.className = 'yt-side-pl-empty';
-        hint.textContent = emptyText;
-        el.appendChild(hint);
-      }
-      return;
-    }
-    for (const p of items) el.appendChild(makeSidebarPlaylistBtn(p));
-  }
+  const plUi = window.DownLLPlaylists.create({
+    playlists: () => playlists,
+    folders: () => plFolders,
+    videos: () => allVideos,
+    activeId: () => activePlaylistId,
+    kindOf: kindOfPlaylist,
+    mediaTypeOf,
+    inferKind: inferKindFromIds,
+    defaultKind: () => (['photo', 'audio', 'video'].includes(filter) ? filter : 'mixed'),
+    fmtSize,
+    toast,
+    sheet: openSheet,
+    open: openPlaylist,
+    refresh: async () => { await loadPlaylists(); render(); },
+    play: async (p) => {
+      await openPlaylist(p.id);
+      playActivePlaylist();
+    },
+    share: openPlShareModal,
+    remove: deletePlaylist,
+  });
 
   function renderSidebarPlaylists() {
     if (sideHome) sideHome.classList.toggle('active', !activePlaylistId);
-    const vids = playlists.filter((p) => kindOfPlaylist(p) === 'video');
-    const auds = playlists.filter((p) => kindOfPlaylist(p) === 'audio');
-    const phos = playlists.filter((p) => kindOfPlaylist(p) === 'photo');
-    const mixs = playlists.filter((p) => kindOfPlaylist(p) === 'mixed');
-    renderSidebarGroup(plListVideo, vids, 'Aucune playlist');
-    renderSidebarGroup(plListAudio, auds, 'Aucune playlist');
-    renderSidebarGroup(plListPhoto, phos, 'Aucun album');
-    renderSidebarGroup(plListMixed, mixs, '');
-    if (plMixedWrap) plMixedWrap.classList.toggle('hidden', mixs.length === 0);
+    plUi.render();
   }
 
   function renderCollectionsStrip() {
@@ -1310,7 +1303,8 @@
       collectionsStrip.innerHTML = '';
       return;
     }
-    const matching = filter === 'all' ? playlists : playlists.filter((p) => kindOfPlaylist(p) === filter);
+    const matching = (filter === 'all' ? [...playlists] : playlists.filter((p) => kindOfPlaylist(p) === filter))
+      .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
     if (filter === 'all' && !matching.length) {
       collectionsStrip.classList.add('hidden');
       collectionsStrip.innerHTML = '';
@@ -1356,7 +1350,7 @@
       addCard.className = 'yt-col-card is-new';
       addCard.textContent =
         filter === 'photo' ? '+ Nouvel album photo' : filter === 'audio' ? '+ Playlist musique' : '+ Playlist vidéo';
-      addCard.addEventListener('click', () => createPlaylistPrompt([], filter));
+      addCard.addEventListener('click', () => plUi.openForm({ kind: filter }));
       collectionsStrip.appendChild(addCard);
     }
   }
@@ -1391,37 +1385,9 @@
     plMeta.textContent = parts.join(' · ');
     if (plRenameBtn) plRenameBtn.classList.toggle('hidden', !isOwner);
     if (plShareBtn) plShareBtn.classList.toggle('hidden', !isOwner);
-    if (plDeleteBtn) plDeleteBtn.textContent = isOwner ? 'Supprimer' : 'Retirer';
-  }
-
-  async function createPlaylistPrompt(initialItems = [], forcedKind = null) {
-    const label =
-      forcedKind === 'photo'
-        ? 'Nom du nouvel album / dossier photo :'
-        : forcedKind === 'audio'
-          ? 'Nom de la nouvelle playlist musique :'
-          : forcedKind === 'video'
-            ? 'Nom de la nouvelle playlist vidéo :'
-            : 'Nom de la nouvelle playlist :';
-    const name = prompt(label);
-    if (!name || !name.trim()) return null;
-    const kind = forcedKind || (initialItems.length ? inferKindFromIds(initialItems) : (['photo', 'audio', 'video'].includes(filter) ? filter : 'mixed'));
-    try {
-      const r = await fetch('/api/playlists', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name.trim(), items: initialItems, kind }),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.error || 'Échec création playlist');
-      toast(`« ${d.playlist.name} » créée`);
-      await loadPlaylists();
-      renderCollectionsStrip();
-      return d.playlist;
-    } catch (e) {
-      toast(e.message, true);
-      return null;
-    }
+    if (plReorderBtn) plReorderBtn.classList.toggle('hidden', !isOwner || count < 2);
+    if (plCoverBtn) plCoverBtn.classList.toggle('hidden', !isOwner || !count);
+    if (plDeleteBtn) window.DownLLUI.label(plDeleteBtn, 'trash', isOwner ? 'Supprimer' : 'Retirer');
   }
 
   function openPlaylistModal(targetIds) {
@@ -1537,13 +1503,44 @@
     }
   }
 
-  function openPlShareModal() {
-    if (!activePlaylist || !plShareModal || !plShareList) return;
+  async function deletePlaylist(p) {
+    const msg = p.isOwner !== false
+      ? `Supprimer « ${p.name} » ? (Les médias sont conservés.)`
+      : `Retirer « ${p.name} » ?`;
+    if (!confirm(msg)) return;
+    const r = await fetch('/api/playlists/' + encodeURIComponent(p.id), { method: 'DELETE' });
+    if (!r.ok) { toast('Échec de la suppression', true); return; }
+    if (activePlaylistId === p.id) {
+      activePlaylistId = '';
+      activePlaylist = null;
+      activePlaylistItems = [];
+      syncPlaylistUrl('');
+    }
+    await loadPlaylists();
+    render();
+  }
+
+  function playActivePlaylist() {
+    if (!activePlaylist || !activePlaylistItems.length) return;
+    const first = activePlaylistItems[0];
+    if (kindOfPlaylist(activePlaylist) === 'photo') {
+      openLightbox(first, activePlaylistItems, true);
+      return;
+    }
+    const t = mediaTypeOf(first);
+    if (t === 'video') location.href = `/watch/${first.id}?playlist=${encodeURIComponent(activePlaylist.id)}`;
+    else if (t === 'audio') playAudioTrack(first, activePlaylistItems);
+    else openLightbox(first, activePlaylistItems);
+  }
+
+  function openPlShareModal(p) {
+    sharingPlaylist = p;
+    if (!p || !plShareModal || !plShareList) return;
     plShareList.innerHTML = '';
     const st = window.DownLLProfiles ? window.DownLLProfiles.getState() : null;
     const profiles = (st && st.profiles) ? st.profiles : [];
-    const others = profiles.filter((p) => p.id !== activePlaylist.ownerId);
-    const current = new Set(activePlaylist.sharedWith || []);
+    const others = profiles.filter((x) => x.id !== p.ownerId);
+    const current = new Set(p.sharedWith || []);
     if (!others.length) {
       const p = document.createElement('p');
       p.style.cssText = 'color:var(--muted);font-size:13px;';
@@ -2526,6 +2523,7 @@
         allVideos = [];
         currentList = [];
         playlists = [];
+        plFolders = [];
         renderSidebarPlaylists();
         render();
         return;
@@ -2840,10 +2838,6 @@
       render();
     });
   }
-  if (newPlaylistBtn) newPlaylistBtn.addEventListener('click', () => createPlaylistPrompt([]));
-  document.querySelectorAll('[data-pl-kind]').forEach((btn) => {
-    btn.addEventListener('click', () => createPlaylistPrompt([], btn.dataset.plKind));
-  });
   if (plCloseBtn) {
     plCloseBtn.addEventListener('click', () => {
       activePlaylistId = '';
@@ -2881,29 +2875,18 @@
     });
   }
   if (plRenameBtn) {
-    plRenameBtn.addEventListener('click', async () => {
-      if (!activePlaylist) return;
-      const next = prompt('Nouveau nom :', activePlaylist.name);
-      if (!next || !next.trim() || next.trim() === activePlaylist.name) return;
-      const r = await fetch('/api/playlists/' + encodeURIComponent(activePlaylist.id), {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: next.trim() }),
-      });
-      if (r.ok) {
-        await loadPlaylists();
-        render();
-      }
-    });
+    plRenameBtn.addEventListener('click', () => { if (activePlaylist) plUi.openForm({ playlist: activePlaylist }); });
   }
-  if (plShareBtn) plShareBtn.addEventListener('click', openPlShareModal);
+  if (plReorderBtn) plReorderBtn.addEventListener('click', () => { if (activePlaylist) plUi.openReorder(activePlaylist); });
+  if (plCoverBtn) plCoverBtn.addEventListener('click', () => { if (activePlaylist) plUi.openCover(activePlaylist); });
+  if (plShareBtn) plShareBtn.addEventListener('click', () => openPlShareModal(activePlaylist));
   if (plShareClose) plShareClose.addEventListener('click', () => plShareModal.classList.add('hidden'));
   if (plShareModal) plShareModal.addEventListener('click', (e) => { if (e.target === plShareModal) plShareModal.classList.add('hidden'); });
   if (plShareSave) {
     plShareSave.addEventListener('click', async () => {
-      if (!activePlaylist) return;
+      if (!sharingPlaylist) return;
       const checked = Array.from(plShareList.querySelectorAll('input[type="checkbox"]:checked')).map((i) => i.value);
-      const r = await fetch('/api/playlists/' + encodeURIComponent(activePlaylist.id), {
+      const r = await fetch('/api/playlists/' + encodeURIComponent(sharingPlaylist.id), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sharedWith: checked }),
@@ -2916,40 +2899,8 @@
       }
     });
   }
-  if (plDeleteBtn) {
-    plDeleteBtn.addEventListener('click', async () => {
-      if (!activePlaylist) return;
-      const isOwner = activePlaylist.isOwner !== false;
-      const msg = isOwner
-        ? `Supprimer « ${activePlaylist.name} » ? (Les médias sont conservés.)`
-        : `Retirer « ${activePlaylist.name} » ?`;
-      if (!confirm(msg)) return;
-      const r = await fetch('/api/playlists/' + encodeURIComponent(activePlaylist.id), { method: 'DELETE' });
-      if (r.ok) {
-        activePlaylistId = '';
-        activePlaylist = null;
-        activePlaylistItems = [];
-        syncPlaylistUrl('');
-        await loadPlaylists();
-        render();
-      }
-    });
-  }
-  if (plPlayBtn) {
-    plPlayBtn.addEventListener('click', () => {
-      if (!activePlaylistItems.length) return;
-      const first = activePlaylistItems[0];
-      const kind = kindOfPlaylist(activePlaylist);
-      if (kind === 'photo') {
-        openLightbox(first, activePlaylistItems, true);
-        return;
-      }
-      const t = mediaTypeOf(first);
-      if (t === 'video') location.href = `/watch/${first.id}?playlist=${encodeURIComponent(activePlaylist.id)}`;
-      else if (t === 'audio') playAudioTrack(first, activePlaylistItems);
-      else openLightbox(first, activePlaylistItems);
-    });
-  }
+  if (plDeleteBtn) plDeleteBtn.addEventListener('click', () => { if (activePlaylist) deletePlaylist(activePlaylist); });
+  if (plPlayBtn) plPlayBtn.addEventListener('click', playActivePlaylist);
   if (plShuffleBtn) {
     plShuffleBtn.addEventListener('click', () => {
       if (!activePlaylistItems.length) return;

@@ -3230,7 +3230,9 @@ function decoratePlaylist(p, viewerId) {
     return v && (canViewVideo(v, viewerId) || p.ownerId === viewerId || (p.sharedWith || []).includes(viewerId));
   });
   let coverUrl = null;
-  for (const id of validItems) {
+  // Couverture choisie d'abord, sinon le premier média qui a une image.
+  const coverOrder = p.coverId && validItems.includes(p.coverId) ? [p.coverId, ...validItems] : validItems;
+  for (const id of coverOrder) {
     const v = library.get(id);
     if (v && !(v.encrypted && !vaultStore.isUnlocked(v.ownerId || 'default')) && (v.mediaType === 'photo' || v.thumb)) {
       coverUrl = `/api/tube/thumb/${v.id}`;
@@ -3253,7 +3255,7 @@ app.get('/api/playlists', (req, res) => {
   const prof = requireProfile(req, res);
   if (!prof) return;
   const list = playlistStore.listForProfile(prof.id).map((p) => decoratePlaylist(p, prof.id));
-  res.json({ playlists: list });
+  res.json({ playlists: list, folders: playlistStore.listFolders(prof.id) });
 });
 
 app.get('/api/playlists/:id', (req, res) => {
@@ -3296,6 +3298,7 @@ app.post('/api/playlists', (req, res) => {
       ownerId: prof.id,
       items,
       sharedWith: sanitizeSharedWith(body.sharedWith, prof.id),
+      folderId: body.folderId ? String(body.folderId) : null,
     });
     res.status(201).json({ ok: true, playlist: decoratePlaylist(created, prof.id) });
   } catch (e) {
@@ -3312,6 +3315,7 @@ app.patch('/api/playlists/:id', (req, res) => {
   if (body.name !== undefined) patch.name = body.name;
   if (body.description !== undefined) patch.description = body.description;
   if (body.kind !== undefined) patch.kind = body.kind;
+  if (body.coverId !== undefined) patch.coverId = body.coverId;
   if (Array.isArray(body.items)) {
     patch.items = body.items.map((x) => String(x || '')).filter((id) => {
       const v = library.get(id);
@@ -3335,6 +3339,34 @@ app.patch('/api/playlists/:id', (req, res) => {
     res.status(e.status || 400).json({ error: e.message });
   }
 });
+
+// Rangement personnel (dossier, épingle) : ouvert aussi à qui a reçu la playlist en partage.
+function playlistRoute(handler) {
+  return (req, res) => {
+    if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });
+    const prof = requireProfile(req, res);
+    if (!prof) return;
+    try {
+      handler(req, res, prof);
+    } catch (e) {
+      res.status(e.status || 400).json({ error: e.message });
+    }
+  };
+}
+app.put('/api/playlists/:id/place', playlistRoute((req, res, prof) => {
+  const { folderId, pinned } = req.body || {};
+  res.json({ ok: true, playlist: decoratePlaylist(playlistStore.place(req.params.id, { folderId, pinned }, prof.id), prof.id) });
+}));
+app.post('/api/playlist-folders', playlistRoute((req, res, prof) => {
+  res.status(201).json({ ok: true, folder: playlistStore.createFolder((req.body || {}).name, prof.id) });
+}));
+app.patch('/api/playlist-folders/:id', playlistRoute((req, res, prof) => {
+  res.json({ ok: true, folder: playlistStore.renameFolder(req.params.id, (req.body || {}).name, prof.id) });
+}));
+app.delete('/api/playlist-folders/:id', playlistRoute((req, res, prof) => {
+  playlistStore.removeFolder(req.params.id, prof.id);
+  res.json({ ok: true });
+}));
 
 app.delete('/api/playlists/:id', (req, res) => {
   if (!TUBE_ENABLED) return res.status(404).json({ error: 'Bibliothèque désactivée.' });

@@ -64,44 +64,29 @@
         <div class="yt-side-sep"></div>
         <div class="yt-side-section-head">
           <span>Playlists &amp; Dossiers</span>
-          <button id="ytNewPlaylistBtn" class="yt-side-add-btn" type="button" title="Créer une playlist" aria-label="Créer une playlist">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <button id="ytNewPlaylistBtn" class="yt-side-add-btn" type="button" title="Créer" aria-label="Créer une playlist, un album ou un dossier">
+            <svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#plus"></use></svg>
           </button>
         </div>
         <div id="ytSidebarPlaylists" class="yt-side-playlists">
-          <div class="yt-side-subhead">
-            <span class="yt-side-sub-label">
-              <svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><polygon points="10 9 15 12 10 15 10 9"/></svg>
-              <span>Vidéos</span>
-            </span>
-            <button class="yt-side-add-btn yt-side-add-sm" type="button" data-pl-kind="video" title="Nouvelle playlist vidéo" aria-label="Nouvelle playlist vidéo">+</button>
+          <input id="plSearch" type="search" class="yt-modal-input" placeholder="Chercher une playlist" aria-label="Chercher une playlist ou un dossier" autocomplete="off" />
+          <div class="pl-tools">
+            <select id="plSort" class="yt-select" aria-label="Trier les playlists">
+              <option value="recent">Récentes</option>
+              <option value="name">Nom A→Z</option>
+              <option value="count">Les plus remplies</option>
+              <option value="kind">Par type</option>
+            </select>
+            <button id="plViewBtn" class="yt-icon-btn" type="button"></button>
           </div>
-          <div id="ytPlListVideo" class="yt-side-pl-group"></div>
-          <div class="yt-side-subhead">
-            <span class="yt-side-sub-label">
-              <svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-              <span>Musiques</span>
-            </span>
-            <button class="yt-side-add-btn yt-side-add-sm" type="button" data-pl-kind="audio" title="Nouvelle playlist musique" aria-label="Nouvelle playlist musique">+</button>
+          <div id="plCrumb" class="pl-crumb hidden">
+            <button class="pl-crumb-back" type="button" aria-label="Revenir à toutes les playlists">
+              <svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#back"></use></svg>
+              <span class="pl-crumb-name"></span>
+            </button>
+            <button class="pl-more" type="button" aria-label="Actions du dossier"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#more"></use></svg></button>
           </div>
-          <div id="ytPlListAudio" class="yt-side-pl-group"></div>
-          <div class="yt-side-subhead">
-            <span class="yt-side-sub-label">
-              <svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
-              <span>Photos</span>
-            </span>
-            <button class="yt-side-add-btn yt-side-add-sm" type="button" data-pl-kind="photo" title="Nouvel album photo" aria-label="Nouvel album photo">+</button>
-          </div>
-          <div id="ytPlListPhoto" class="yt-side-pl-group"></div>
-          <div id="ytPlMixedWrap" class="hidden">
-            <div class="yt-side-subhead">
-              <span class="yt-side-sub-label">
-                <svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-                <span>Mixtes</span>
-              </span>
-            </div>
-            <div id="ytPlListMixed" class="yt-side-pl-group"></div>
-          </div>
+          <div id="plBrowse"></div>
         </div>
       </nav>
       <div id="ytSidebarBg" class="yt-sidebar-bg hidden"></div>
@@ -258,8 +243,10 @@
               <svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
               <span>Archiver</span>
             </button>
-            <button id="ytPlRename" class="yt-btn" type="button">Renommer</button>
-            <button id="ytPlShare" class="yt-btn" type="button">Partager</button>
+            <button id="ytPlRename" class="yt-btn" type="button"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#edit"></use></svg><span>Modifier</span></button>
+            <button id="ytPlReorder" class="yt-btn" type="button"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#grip"></use></svg><span>Changer l’ordre</span></button>
+            <button id="ytPlCover" class="yt-btn" type="button"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#photo"></use></svg><span>Couverture</span></button>
+            <button id="ytPlShare" class="yt-btn" type="button"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#users"></use></svg><span>Partager</span></button>
             <button id="ytPlDelete" class="yt-btn yt-btn-danger" type="button">Supprimer</button>
             </div>
             <button class="yt-btn yt-more-btn" type="button" data-sheet="ytPlMore" aria-expanded="false" aria-label="Autres actions" title="Autres actions">
@@ -608,6 +595,7 @@
     <script src="/ui.js"></script>
     <script src="/tor-ui.js"></script>
     <script src="/profile-ui.js"></script>
+    <script src="/playlists-ui.js"></script>
     <script src="/tube.js"></script>
   </body>
 </html>

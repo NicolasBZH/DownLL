@@ -86,7 +86,8 @@ function checkUiAndPlayerAssets() {
     'id="ytBulkEncrypt"', 'id="ytBulkDecrypt"', 'id="ytArcExportPw"',
     'data-filter="encrypted"', 'id="ytSelectAllChk"', 'id="ytHomeViewBtn"',
     'id="ytImportMenuBtn"', 'id="ytPlAddItems"', 'id="ytPickerModal"',
-    'id="ytCardMenu"', 'id="ytPlModalSearch"',
+    'id="ytCardMenu"', 'id="ytPlModalSearch"', 'id="plBrowse"', 'id="plSearch"',
+    'id="plSort"', 'id="plViewBtn"', 'id="ytPlReorder"', 'src="/playlists-ui.js"',
   ]) {
     assert.ok(tubeHtml.includes(needle), `tube.html manque ${needle}`);
   }
@@ -129,7 +130,7 @@ function checkUiAndPlayerAssets() {
   );
 
   const swJs = fs.readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');
-  assert.ok(swJs.includes('downll-v34') && swJs.includes("'/profile-ui.js'"), 'sw.js doit mettre à jour le cache');
+  assert.ok(swJs.includes('downll-v35') && swJs.includes("'/profile-ui.js'"), 'sw.js doit mettre à jour le cache');
 
   const sdJs = fs.readFileSync(path.join(ROOT, 'lib', 'browser.js'), 'utf8');
   assert.ok(
@@ -1177,6 +1178,26 @@ async function testMultiMediaAndPlaylists() {
       403
     );
 
+    // Dossiers, épingles et couverture (rangement propre à chaque profil)
+    const api = (method, url, body, cookie = authCookie) => req(PORT, url, { method, headers: { Cookie: cookie }, body });
+    r = await api('POST', '/api/playlist-folders', { name: 'Vacances' });
+    assert.strictEqual(r.status, 201);
+    const fdId = r.json.folder.id;
+    assert.strictEqual((await api('POST', '/api/playlist-folders', { name: 'vacances' })).status, 409);
+    assert.strictEqual((await api('POST', '/api/playlist-folders', { name: '  ' })).status, 400);
+    r = await api('PUT', `/api/playlists/${plId}/place`, { folderId: fdId, pinned: true });
+    assert.ok(r.json.playlist.pinned && r.json.playlist.folderId === fdId);
+    let claireView = (await api('GET', '/api/playlists', undefined, claireCookies)).json;
+    assert.deepStrictEqual(claireView.folders, []);
+    assert.ok(!claireView.playlists[0].pinned && !claireView.playlists[0].folderId);
+    assert.strictEqual((await api('PUT', `/api/playlists/${plId}/place`, { folderId: fdId }, claireCookies)).status, 404);
+    assert.strictEqual((await api('PUT', `/api/playlists/${plId}/place`, { pinned: true }, claireCookies)).status, 200);
+    assert.strictEqual((await api('PATCH', `/api/playlist-folders/${fdId}`, { name: 'Hack' }, claireCookies)).status, 404);
+    assert.strictEqual((await api('PATCH', `/api/playlist-folders/${fdId}`, { name: 'Voyages' })).json.folder.name, 'Voyages');
+    assert.strictEqual((await api('PATCH', `/api/playlists/${plId}`, { coverId: 'inconnu' })).status, 400);
+    r = await api('PATCH', `/api/playlists/${plId}`, { coverId: photo.id });
+    assert.ok(r.json.playlist.coverUrl.endsWith(photo.id));
+
     // Persistance au redémarrage
     await stopServer(child);
     child = startServer(PORT, {
@@ -1187,6 +1208,12 @@ async function testMultiMediaAndPlaylists() {
       AUTH_PIN: undefined,
     });
     await waitHealth(PORT);
+    const reFd = (await api('GET', '/api/playlists')).json;
+    assert.strictEqual(reFd.folders[0].name, 'Voyages');
+    assert.ok(reFd.playlists[0].pinned && reFd.playlists[0].folderId === fdId && reFd.playlists[0].coverId === photo.id);
+    assert.strictEqual((await api('DELETE', `/api/playlist-folders/${fdId}`)).status, 200);
+    r = (await api('GET', '/api/playlists')).json;
+    assert.ok(r.folders.length === 0 && r.playlists.length === 1 && r.playlists[0].folderId === null && r.playlists[0].pinned);
     const reloadedVids = (await req(PORT, '/api/tube/videos', { headers: { Cookie: authCookie } })).json.videos;
     assert.strictEqual(reloadedVids.length, 3);
     assert.ok(reloadedVids.some((x) => x.id === photo.id && x.mediaType === 'photo'));
@@ -1199,6 +1226,7 @@ async function testMultiMediaAndPlaylists() {
     assert.strictEqual((await req(PORT, `/api/tube/${photo.id}`, { method: 'DELETE', headers: { Cookie: authCookie } })).status, 200);
     const afterDelPl = (await req(PORT, `/api/playlists/${plId}`, { headers: { Cookie: authCookie } })).json.playlist;
     assert.deepStrictEqual(afterDelPl.items, [audio.id, vid.id]);
+    assert.strictEqual(afterDelPl.coverId, null);
 
     // Suppression de la playlist
     assert.strictEqual((await req(PORT, `/api/playlists/${plId}`, { method: 'DELETE', headers: { Cookie: authCookie } })).status, 200);
