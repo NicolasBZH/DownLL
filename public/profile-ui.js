@@ -50,7 +50,7 @@
       btn.title = 'Profil actif : ' + state.activeProfile.name;
     } else {
       av.style.background = '#555';
-      av.textContent = '🔒';
+      av.innerHTML = window.DownLLUI.icon('lock');
       nameSpan.textContent = 'Profil';
       btn.title = 'Choisir un profil';
     }
@@ -107,7 +107,7 @@
       var x = document.createElement('button');
       x.type = 'button';
       x.className = 'yt-icon-btn';
-      x.textContent = '✕';
+      x.innerHTML = window.DownLLUI.icon('close');
       x.setAttribute('aria-label', 'Fermer');
       x.addEventListener('click', closeModal);
       head.appendChild(x);
@@ -325,7 +325,7 @@
       var cEncChk = document.createElement('input');
       cEncChk.type = 'checkbox';
       var cEncTxt = document.createElement('span');
-      cEncTxt.textContent = '🔒 Activer le coffre chiffré (chiffrement auto)';
+      cEncTxt.textContent = 'Activer le coffre chiffré (chiffrement auto)';
       cEncLabel.append(cEncChk, cEncTxt);
       var cErr = document.createElement('p');
       cErr.className = 'yt-modal-err hidden';
@@ -508,7 +508,8 @@
       info.className = 'yt-profile-info';
       var nm = document.createElement('div');
       nm.className = 'yt-profile-card-name';
-      nm.textContent = p.name + (p.hasPassword ? ' 🔒' : '');
+      nm.textContent = p.name;
+      if (p.hasPassword) nm.insertAdjacentHTML('beforeend', ' ' + window.DownLLUI.icon('lock'));
       var meta = document.createElement('div');
       meta.className = 'yt-profile-card-meta';
       var parts = [p.videoCount + ' vidéo' + (p.videoCount > 1 ? 's' : '')];
@@ -552,12 +553,22 @@
       var manageBtn = document.createElement('button');
       manageBtn.type = 'button';
       manageBtn.className = 'yt-btn';
-      manageBtn.textContent = '⚙ Gérer';
+      window.DownLLUI.label(manageBtn, 'settings', 'Gérer');
       manageBtn.addEventListener('click', function () {
         mode = 'manage';
         renderModal();
       });
       footer.appendChild(manageBtn);
+    }
+    // Sur téléphone, la déconnexion quitte la barre du haut pour ce panneau.
+    var topLogout = document.getElementById('ytLogout') || document.getElementById('logout');
+    if (topLogout && !topLogout.classList.contains('hidden')) {
+      var outBtn = document.createElement('button');
+      outBtn.type = 'button';
+      outBtn.className = 'yt-btn yt-sheet-logout';
+      window.DownLLUI.label(outBtn, 'logout', 'Se déconnecter');
+      outBtn.addEventListener('click', function () { topLogout.click(); });
+      footer.appendChild(outBtn);
     }
     modalEl.appendChild(footer);
   }

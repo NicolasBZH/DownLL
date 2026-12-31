@@ -195,6 +195,9 @@
   let audioLoop = false;
 
   const SVG_ICONS = {
+    up: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+    down: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>',
+    minus: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg>',
     video: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><polygon points="10 9 15 12 10 15 10 9"/></svg>',
     music: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
     photo: '<svg class="yt-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>',
@@ -272,6 +275,18 @@
       });
       cardMenuList.appendChild(btn);
     };
+
+    // Ordre de la playlist : le menu se rouvre pour enchaîner les déplacements.
+    const pos = activePlaylist && activePlaylist.isOwner !== false
+      ? activePlaylistItems.findIndex((x) => x.id === v.id) : -1;
+    if (pos >= 0) {
+      const total = activePlaylistItems.length;
+      const move = async (delta) => { await movePlaylistItem(pos, delta); openCardMenu(v); };
+      const where = `Position ${pos + 1} sur ${total}`;
+      if (pos > 0) addItem('up', 'Monter', where, () => move(-1));
+      if (pos < total - 1) addItem('down', 'Descendre', where, () => move(1));
+      addItem('minus', 'Retirer de la playlist', 'Le média est conservé', () => removeFromActivePlaylist(v.id));
+    }
 
     addItem('playlist', mediaTypeOf(v) === 'photo' ? 'Ajouter à un album' : 'Ajouter à une playlist', 'Organiser dans un dossier', () => openPlaylistModal([v.id]));
 
@@ -560,6 +575,16 @@
     });
   }
 
+  // Met les cartes à jour sans redessiner la grille : la position des carrousels est conservée.
+  function syncAllCards() {
+    document.querySelectorAll('.yt-card[data-id]').forEach((card) => {
+      const on = selectedIds.has(card.dataset.id);
+      card.classList.toggle('selected', on);
+      const box = card.querySelector('.yt-card-checkbox');
+      if (box) box.checked = on;
+    });
+  }
+
   function activateFilterChip(filterName) {
     filter = filterName || 'all';
     activeTag = '';
@@ -804,7 +829,8 @@
     if (selectBar) selectBar.classList.toggle('hidden', !showBar);
     document.body.classList.toggle('select-mode', showBar);
     if (selectCount) {
-      selectCount.textContent = selectedIds.size + ' sélectionnée' + (selectedIds.size > 1 ? 's' : '');
+      const n = selectedIds.size;
+      selectCount.textContent = n ? `${n} sélectionné${n > 1 ? 's' : ''}` : 'Touche les médias à choisir';
     }
     const emptySel = selectedIds.size === 0;
     if (bulkPlaylistBtn) bulkPlaylistBtn.disabled = emptySel;
@@ -814,6 +840,10 @@
     if (bulkTagBtn) bulkTagBtn.disabled = emptySel;
     if (bulkShareBtn) bulkShareBtn.disabled = emptySel;
     if (bulkDeleteBtn) bulkDeleteBtn.disabled = emptySel;
+    // Chiffrer / Déchiffrer : seulement l'action utile à la sélection en cours.
+    const picked = allVideos.filter((v) => selectedIds.has(v.id));
+    if (bulkEncryptBtn) bulkEncryptBtn.classList.toggle('hidden', picked.length > 0 && picked.every((v) => v.encrypted));
+    if (bulkDecryptBtn) bulkDecryptBtn.classList.toggle('hidden', !picked.some((v) => v.encrypted));
     if (selectAllChk) {
       const total = currentList.length;
       const checkedCount = currentList.filter((v) => selectedIds.has(v.id)).length;
@@ -830,8 +860,8 @@
       lastCheckedIdx = -1;
     }
     if (selectBtn) selectBtn.classList.toggle('active', selectMode);
+    syncAllCards();
     updateSelectBar();
-    render();
   }
 
   function syncPlaylistUrl(plId) {
@@ -887,7 +917,7 @@
 
     const stats = document.createElement('div');
     stats.className = 'yt-vault-stats';
-    stats.textContent = `🔒 ${vaultStatus.encryptedCount || 0} chiffré(s) · 📄 ${vaultStatus.plainCount || 0} en clair`;
+    stats.textContent = `${vaultStatus.encryptedCount || 0} chiffré(s) · ${vaultStatus.plainCount || 0} en clair`;
     vaultBody.appendChild(stats);
 
     if (!vaultStatus.configured) {
@@ -896,7 +926,7 @@
       help.textContent = 'Crée un coffre-fort AES-256 pour chiffrer tes vidéos, photos et musiques sur le disque. La clé déverrouillée ne reste qu’en RAM.';
       const warn = document.createElement('p');
       warn.className = 'yt-vault-warn';
-      warn.textContent = '⚠ Mot de passe perdu = fichiers chiffrés irrécupérables.';
+      warn.textContent = 'Attention : mot de passe perdu = fichiers chiffrés irrécupérables.';
       const form = document.createElement('form');
       form.className = 'yt-arc-panel';
       const pw = document.createElement('input');
@@ -977,7 +1007,7 @@
       const submit = document.createElement('button');
       submit.type = 'submit';
       submit.className = 'yt-btn yt-btn-primary';
-      submit.textContent = '🔓 Déverrouiller';
+      submit.innerHTML = SVG_ICONS.unlock + '<span>Déverrouiller</span>';
       form.append(pw, err, submit);
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -1011,7 +1041,7 @@
     const lockBtn = document.createElement('button');
     lockBtn.type = 'button';
     lockBtn.className = 'yt-btn yt-btn-primary';
-    lockBtn.textContent = '🔒 Verrouiller maintenant';
+    lockBtn.innerHTML = SVG_ICONS.lock + '<span>Verrouiller maintenant</span>';
     lockBtn.addEventListener('click', async () => {
       await fetch('/api/vault/lock', { method: 'POST' });
       toast('Coffre verrouillé');
@@ -1021,7 +1051,7 @@
     const encAllBtn = document.createElement('button');
     encAllBtn.type = 'button';
     encAllBtn.className = 'yt-btn';
-    encAllBtn.textContent = '🔒 Tout chiffrer';
+    encAllBtn.innerHTML = SVG_ICONS.lock + '<span>Tout chiffrer</span>';
     encAllBtn.addEventListener('click', async () => {
       const ids = allVideos.filter((v) => v.isOwner !== false && !v.encrypted).map((v) => v.id);
       if (!ids.length) { toast('Tous tes médias sont déjà chiffrés.'); return; }
@@ -1041,7 +1071,7 @@
     const decAllBtn = document.createElement('button');
     decAllBtn.type = 'button';
     decAllBtn.className = 'yt-btn';
-    decAllBtn.textContent = '🔓 Tout déchiffrer';
+    decAllBtn.innerHTML = SVG_ICONS.unlock + '<span>Tout déchiffrer</span>';
     decAllBtn.addEventListener('click', async () => {
       const ids = allVideos.filter((v) => v.isOwner !== false && v.encrypted).map((v) => v.id);
       if (!ids.length) { toast('Aucun média chiffré.'); return; }
@@ -1288,6 +1318,7 @@
     }
     collectionsStrip.innerHTML = '';
     collectionsStrip.classList.remove('hidden');
+    collectionsStrip.classList.toggle('is-empty', !matching.length);
 
     for (const p of matching) {
       const card = document.createElement('button');
@@ -1743,7 +1774,7 @@
       img.alt = '';
       abArt.appendChild(img);
     } else {
-      abArt.textContent = '🎵';
+      abArt.innerHTML = SVG_ICONS.music;
     }
     abDl.href = (track.fileUrl || ('/api/tube/stream/' + track.id)) + '?download=1';
     audioBar.classList.remove('hidden');
@@ -1833,7 +1864,7 @@
       lbSlideshowTimer = null;
     }
     if (lbSlideshow) {
-      lbSlideshow.textContent = '▶';
+      lbSlideshow.innerHTML = SVG_ICONS.play;
       lbSlideshow.classList.remove('is-active');
       lbSlideshow.title = 'Diaporama';
     }
@@ -1844,7 +1875,7 @@
     if (lbItems.length < 2) return;
     lbSlideshowTimer = setInterval(() => stepLightbox(1), 3500);
     if (lbSlideshow) {
-      lbSlideshow.textContent = '⏸';
+      lbSlideshow.innerHTML = SVG_ICONS.pause;
       lbSlideshow.classList.add('is-active');
       lbSlideshow.title = 'Arrêter le diaporama';
     }
@@ -1865,7 +1896,7 @@
       fmtDate(item.addedAt),
     ].filter(Boolean).join(' · ');
     lbDl.href = (item.fileUrl || ('/api/tube/stream/' + item.id)) + '?download=1';
-    if (lbFav) lbFav.textContent = item.favorite ? '★' : '☆';
+    if (lbFav) lbFav.innerHTML = SVG_ICONS[item.favorite ? 'starFill' : 'star'];
     const isOwner = item.isOwner !== false;
     if (lbFav) lbFav.classList.toggle('hidden', !isOwner);
     if (lbTag) lbTag.classList.toggle('hidden', !isOwner);
@@ -1905,6 +1936,29 @@
     lbSlideshow.addEventListener('click', () => {
       if (lbSlideshowTimer) stopSlideshow();
       else startSlideshow();
+    });
+  }
+  // Téléphone : glisser pour changer de photo, vers le bas pour fermer.
+  if (lb) {
+    let t0 = null;
+    lb.addEventListener('touchstart', (e) => {
+      const t = e.touches[0];
+      const ok = e.touches.length === 1 && e.target.closest('.yt-lb-stage') && !lbImg.classList.contains('zoomed');
+      t0 = ok ? { x: t.clientX, y: t.clientY } : null;
+    }, { passive: true });
+    // Geste géré ici : sinon l'élan du glissement fait ignorer le toucher suivant.
+    lb.addEventListener('touchmove', (e) => {
+      if (t0 && e.touches.length === 1 && e.cancelable) e.preventDefault();
+      else t0 = null;
+    }, { passive: false });
+    lb.addEventListener('touchend', (e) => {
+      if (!t0) return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - t0.x;
+      const dy = t.clientY - t0.y;
+      t0 = null;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) stepLightbox(dx < 0 ? 1 : -1);
+      else if (dy > 90 && dy > Math.abs(dx) * 1.5) closeLightbox();
     });
   }
   if (lbZoom) lbZoom.addEventListener('click', () => lbImg.classList.toggle('zoomed'));
@@ -2026,7 +2080,9 @@
 
     let lpTimer = null;
     let lpStart = null;
+    let touchCard = false;
     a.addEventListener('pointerdown', (e) => {
+      touchCard = e.pointerType === 'touch';
       if (selectMode || e.button !== 0 || e.target.closest('button')) return;
       lpStart = { x: e.clientX, y: e.clientY };
       lpTimer = setTimeout(() => {
@@ -2046,8 +2102,14 @@
     const cancelLp = () => {
       if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
     };
-    a.addEventListener('pointerup', cancelLp);
-    a.addEventListener('pointercancel', cancelLp);
+    a.addEventListener('pointerup', () => {
+      cancelLp();
+      // Selon le téléphone, aucun clic ne suit un appui long : ne pas avaler le suivant.
+      if (suppressNextClick) setTimeout(() => { suppressNextClick = false; }, 60);
+    });
+    // Appui long tactile = sélection, pas le menu de lien du système.
+    a.addEventListener('contextmenu', (e) => { if (touchCard) e.preventDefault(); });
+    a.addEventListener('pointercancel', () => { cancelLp(); suppressNextClick = false; });
     a.addEventListener('click', (e) => {
       if (e.target.closest('button, input, label')) {
         return;
@@ -2061,7 +2123,7 @@
         e.preventDefault();
         if (selectedIds.has(v.id)) selectedIds.delete(v.id);
         else selectedIds.add(v.id);
-        a.classList.toggle('selected', selectedIds.has(v.id));
+        syncCardCheckboxes(v.id, selectedIds.has(v.id));
         updateSelectBar();
         return;
       }
@@ -2109,7 +2171,8 @@
       else selectedIds.delete(v.id);
       lastCheckedIdx = myIdx;
       syncCardCheckboxes(v.id, chkInput.checked);
-      updateSelectBar();
+      if (chkInput.checked && !selectMode) setSelectMode(true);
+      else updateSelectBar();
     });
     wrap.appendChild(chkInput);
 
@@ -2314,9 +2377,9 @@
   function groupKeyAndLabel(v) {
     if (groupMode === 'type') {
       const t = mediaTypeOf(v);
-      if (t === 'photo') return { key: '2-photo', label: '🖼 Photos' };
-      if (t === 'audio') return { key: '1-audio', label: '🎵 Musiques' };
-      return { key: '0-video', label: '🎬 Vidéos' };
+      if (t === 'photo') return { key: '2-photo', label: 'Photos' };
+      if (t === 'audio') return { key: '1-audio', label: 'Musiques' };
+      return { key: '0-video', label: 'Vidéos' };
     }
     if (groupMode === 'category') {
       const c = v.category || (mediaTypeOf(v) === 'photo' ? 'Photos' : mediaTypeOf(v) === 'audio' ? 'Musique' : 'Vidéos');
@@ -2324,7 +2387,7 @@
     }
     if (groupMode === 'folder') {
       const f = v.folder || '';
-      return { key: f || 'zzz-root', label: f ? '📁 ' + f : 'Racine' };
+      return { key: f || 'zzz-root', label: f ? f : 'Racine' };
     }
     if (groupMode === 'month') {
       const m = v.month || 'Inconnu';
@@ -2379,12 +2442,16 @@
     if (homeViewBtn) {
       homeViewBtn.classList.toggle('hidden', !canShowHome);
       homeViewBtn.classList.toggle('active', homeSectionsMode);
-      setBtnIconLabel(homeViewBtn, homeSectionsMode ? 'sections' : 'grid', homeSectionsMode ? 'Sections' : 'Grille');
+      setBtnIconLabel(homeViewBtn, homeSectionsMode ? 'sections' : 'grid', homeSectionsMode ? 'Vue : sections' : 'Vue : grille');
     }
 
     grid.innerHTML = '';
     grid.classList.toggle('is-grouped', !activePlaylist && groupMode !== 'none');
     grid.classList.toggle('is-home-sections', useHomeSections);
+    // Présentation adaptée au contenu : mosaïque pour les photos, liste pour la musique.
+    const shownKind = activePlaylist ? kindOfPlaylist(activePlaylist) : filter;
+    grid.classList.toggle('is-photos', shownKind === 'photo');
+    grid.classList.toggle('is-audio', shownKind === 'audio');
 
     if (!list.length) {
       updateSelectBar();
@@ -2981,8 +3048,8 @@
       if (selectAllChk.checked) currentList.forEach((v) => selectedIds.add(v.id));
       else selectedIds.clear();
       lastCheckedIdx = -1;
+      syncAllCards();
       updateSelectBar();
-      render();
     });
   }
   if (selectCancelBtn) selectCancelBtn.addEventListener('click', () => setSelectMode(false));
@@ -3145,6 +3212,7 @@
     .then((r) => (r.ok ? r.json() : null))
     .then((d) => {
       if (d && d.auth && logoutBtn) logoutBtn.classList.remove('hidden');
+      if (d) window.DownLLUI.showBrowserLinks(!!d.browser);
       if (d && d.archives) {
         archiveCaps = d.archives;
         populateFormatSelect(arcExportFormat);
@@ -3164,7 +3232,13 @@
     });
   }
 
-  document.addEventListener('downll:profile', () => {
+  let knownProfileId = null;
+  document.addEventListener('downll:profile', (e) => {
+    const nextId = (e.detail && e.detail.activeId) || null;
+    const firstLoad = knownProfileId === null;
+    knownProfileId = nextId;
+    // Simple chargement de la page : garder la playlist demandée dans l'adresse.
+    if (firstLoad) { load(); return; }
     activePlaylistId = '';
     activePlaylist = null;
     activePlaylistItems = [];

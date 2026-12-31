@@ -115,6 +115,8 @@ fetch('/api/health')
       },
     });
     document.dispatchEvent(new CustomEvent('downll:caps', { detail: window.DownLL.caps }));
+    // Lien « Navigateur » venant de Tube, ou rechargement de la page sur cette vue.
+    if (d.browser && location.hash === '#navigateur') showView('browser');
   })
   .catch(() => {});
 
@@ -148,6 +150,10 @@ function showView(name) {
   tabBrowser.classList.toggle('active', isBrowser);
   if (bnavDl) bnavDl.classList.toggle('active', !isBrowser);
   if (bnavBrowser) bnavBrowser.classList.toggle('active', isBrowser);
+  try {
+    history.replaceState(null, '', isBrowser ? '#navigateur' : location.pathname + location.search);
+  } catch {}
+  window.scrollTo(0, 0);
   document.dispatchEvent(new CustomEvent('downll:view', { detail: { view: name } }));
 }
 tabDl.addEventListener('click', () => showView('dl'));
@@ -244,7 +250,7 @@ function showError(msg) {
   if (/not a bot|sign in to confirm/i.test(m)) {
     m +=
       ' — Astuce : décoche « Via Tor » (les IP Tor sont bloquées par Google), ou ouvre l’onglet ' +
-      '« 🌐 Navigateur », va sur la vidéo puis ⬇ (tes cookies de session passent).';
+      '« Navigateur », va sur la vidéo puis « Capturer » (tes cookies de session passent).';
   }
   errorEl.textContent = m;
   errorEl.classList.remove('hidden');
@@ -456,7 +462,11 @@ async function startDownload({ openInTube = false } = {}) {
 }
 
 if (batchToggleBtn && batchCard) {
-  batchToggleBtn.addEventListener('click', () => batchCard.classList.toggle('hidden'));
+  batchToggleBtn.addEventListener('click', () => {
+    const open = batchCard.classList.toggle('hidden') === false;
+    batchToggleBtn.setAttribute('aria-expanded', String(open));
+    if (open && batchUrls) batchUrls.focus();
+  });
 }
 if (batchStart && batchUrls) {
   batchStart.addEventListener('click', async () => {
@@ -691,7 +701,7 @@ function renderJob(j) {
     save.className = 'btn success dl-save';
     save.href = `/api/file/${j.id}`;
     save.setAttribute('download', '');
-    save.textContent = '⬇ Enregistrer';
+    window.DownLLUI.label(save, 'download', 'Enregistrer');
     actions.appendChild(save);
     const caps = window.DownLL && window.DownLL.caps;
     if (caps && caps.tube) {
@@ -699,14 +709,16 @@ function renderJob(j) {
       watch.className = 'btn ghost dl-save';
       watch.href = j.videoId ? `/watch/${encodeURIComponent(j.videoId)}` : '/tube';
       watch.title = 'Voir dans la bibliothèque Tube';
-      watch.textContent = '▶';
+      window.DownLLUI.label(watch, 'play', '');
+      watch.setAttribute('aria-label', 'Voir dans Tube');
       actions.appendChild(watch);
     }
   } else if (j.status === 'downloading' || j.status === 'queued') {
     const cancel = document.createElement('button');
     cancel.className = 'btn ghost dl-cancel';
     cancel.type = 'button';
-    cancel.textContent = '✕';
+    window.DownLLUI.label(cancel, 'close', '');
+    cancel.setAttribute('aria-label', 'Annuler');
     cancel.title = 'Annuler';
     cancel.addEventListener('click', async () => {
       cancel.disabled = true;
@@ -722,7 +734,8 @@ function renderJob(j) {
     const retry = document.createElement('button');
     retry.className = 'btn ghost dl-cancel dl-retry';
     retry.type = 'button';
-    retry.textContent = '↻';
+    window.DownLLUI.label(retry, 'refresh', '');
+    retry.setAttribute('aria-label', 'Réessayer');
     retry.title = 'Réessayer';
     retry.addEventListener('click', async () => {
       retry.disabled = true;

@@ -2,11 +2,13 @@
    l'installation PWA et un démarrage hors-ligne. Les appels /api ne sont
    jamais mis en cache. */
 
-const CACHE = 'downll-v33';
+const CACHE = 'downll-v34';
 const SHELL = [
   '/index.html',
   '/tube.css',
   '/style.css',
+  '/icons.svg',
+  '/ui.js',
   '/tor-ui.js',
   '/profile-ui.js',
   '/app.js',

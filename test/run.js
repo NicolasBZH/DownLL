@@ -129,7 +129,7 @@ function checkUiAndPlayerAssets() {
   );
 
   const swJs = fs.readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');
-  assert.ok(swJs.includes('downll-v33') && swJs.includes("'/profile-ui.js'"), 'sw.js doit mettre à jour le cache');
+  assert.ok(swJs.includes('downll-v34') && swJs.includes("'/profile-ui.js'"), 'sw.js doit mettre à jour le cache');
 
   const sdJs = fs.readFileSync(path.join(ROOT, 'lib', 'browser.js'), 'utf8');
   assert.ok(

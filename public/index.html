@@ -75,26 +75,26 @@
                     id="url"
                     type="url"
                     inputmode="url"
-                    placeholder="https://… (YouTube, Vimeo, X, TikTok…)"
+                    placeholder="Colle un lien vidéo…"
                     required
                   />
-                  <button id="clearUrlBtn" class="url-clear-btn hidden" type="button" title="Effacer" aria-label="Effacer">✕</button>
-                  <button id="pasteBtn" class="url-paste-btn" type="button" title="Coller depuis le presse-papiers">Coller</button>
+                  <button id="clearUrlBtn" class="url-clear-btn hidden" type="button" title="Effacer" aria-label="Effacer"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#close"></use></svg></button>
+                  <button id="pasteBtn" class="url-paste-btn" type="button" title="Coller depuis le presse-papiers"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#paste"></use></svg><span>Coller</span></button>
                 </div>
               </label>
               <label id="proxyRow" class="proxy-row hidden">
                 <input type="checkbox" id="proxyToggle" />
-                <span>Via Tor — autre IP, plus lent (utile si l'accès est bloqué)</span>
+                <span class="opt-text"><strong>Passer par Tor</strong><small>Plus lent, utile si l'accès est bloqué</small></span>
               </label>
               <label id="playlistRow" class="proxy-row">
                 <input type="checkbox" id="playlistToggle" />
-                <span>Analyser comme playlist (plusieurs vidéos)</span>
+                <span class="opt-text"><strong>Playlist entière</strong><small>Récupère toutes les vidéos du lien</small></span>
               </label>
 
               <button id="analyze" type="submit" class="btn primary">Analyser</button>
             </form>
 
-            <button id="batchToggleBtn" type="button" class="btn ghost">📋 Plusieurs liens</button>
+            <button id="batchToggleBtn" type="button" class="btn ghost disclosure" aria-expanded="false" aria-controls="batchCard"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#list"></use></svg><span>Plusieurs liens à la fois</span><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#chevron"></use></svg></button>
             <section id="batchCard" class="card hidden" aria-label="Téléchargement par lot">
               <label class="field">
                 <span class="sr-only">Liste d'URLs</span>
@@ -130,11 +130,11 @@
 
               <label id="subsRow" class="proxy-row">
                 <input type="checkbox" id="subsToggle" />
-                <span>Inclure les sous-titres (FR / EN)</span>
+                <span class="opt-text"><strong>Sous-titres</strong><small>Français et anglais, si disponibles</small></span>
               </label>
 
               <button id="download" type="button" class="btn primary">Télécharger</button>
-              <button id="saveToTube" type="button" class="btn ghost hidden">▶ Regarder dans Tube</button>
+              <button id="saveToTube" type="button" class="btn ghost hidden"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#play"></use></svg><span>Regarder dans Tube</span></button>
 
               <div id="progress" class="progress hidden">
                 <div class="bar"><div id="barFill" class="bar-fill"></div></div>
@@ -142,8 +142,8 @@
                 <button id="cancel" type="button" class="btn ghost hidden">Annuler</button>
               </div>
 
-              <a id="getfile" class="btn success hidden" download>⬇ Enregistrer le fichier</a>
-              <a id="watchInTube" class="btn primary hidden" href="#">▶ Regarder dans Tube</a>
+              <a id="getfile" class="btn success hidden" download><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#download"></use></svg><span>Enregistrer le fichier</span></a>
+              <a id="watchInTube" class="btn primary hidden" href="#"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#play"></use></svg><span>Regarder dans Tube</span></a>
             </section>
 
             <p id="error" class="error hidden" role="alert"></p>
@@ -153,16 +153,16 @@
               <div class="downloads-head">
                 <h2>Téléchargements en cours</h2>
                 <div style="display:flex;gap:6px">
-                  <button id="dlClear" class="btn ghost dl-refresh" type="button" title="Effacer terminés et erreurs">🧹</button>
-                  <button id="dlRefresh" class="btn ghost dl-refresh" type="button" title="Rafraîchir">⟳</button>
+                  <button id="dlClear" class="btn ghost dl-refresh" type="button" title="Effacer terminés et erreurs" aria-label="Effacer terminés et erreurs"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#broom"></use></svg></button>
+                  <button id="dlRefresh" class="btn ghost dl-refresh" type="button" title="Rafraîchir" aria-label="Rafraîchir"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#refresh"></use></svg></button>
                 </div>
               </div>
               <ul id="dlList" class="dl-list"></ul>
             </section>
 
-            <button id="install" class="btn ghost hidden">📲 Installer l'application</button>
+            <button id="install" class="btn ghost hidden"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#phone"></use></svg><span>Installer l'application</span></button>
 
-            <button id="extBtn" class="btn ghost hidden">🧩 Ajouter l'extension navigateur</button>
+            <button id="extBtn" class="btn ghost hidden"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#puzzle"></use></svg><span>Ajouter l'extension navigateur</span></button>
             <div
               id="extHint"
               class="ioshint hidden"
@@ -174,19 +174,17 @@
                 <strong>chrome://extensions</strong> → <strong>Mode développeur</strong> →
                 <strong>« Charger l'extension non empaquetée »</strong> → choisis le dossier décompressé.
               </p>
-              <a class="btn primary" href="/api/extension.zip" download>📦 Télécharger l'extension</a>
+              <a class="btn primary" href="/api/extension.zip" download><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#download"></use></svg><span>Télécharger l'extension</span></a>
             </div>
 
             <div id="iosHint" class="ioshint hidden">
-              <span class="ioshint-icon" aria-hidden="true">📲</span>
+              <span class="ioshint-icon" aria-hidden="true"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#phone"></use></svg></span>
               <p>
                 Pour installer sur iPhone/iPad : appuie sur <strong>Partager</strong>
-                <span aria-hidden="true">（⬆️）</span> puis
+                puis
                 <strong>« Sur l'écran d'accueil »</strong>.
               </p>
-              <button id="iosHintClose" type="button" class="ioshint-close" aria-label="Fermer">
-                ✕
-              </button>
+              <button id="iosHintClose" type="button" class="ioshint-close" aria-label="Fermer"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#close"></use></svg></button>
             </div>
           </div>
 
@@ -217,7 +215,7 @@
 
                   <form id="bvForm" class="bv-address">
                     <input id="bvUrl" type="text" inputmode="url" autocomplete="off" placeholder="Rechercher ou saisir une adresse…" />
-                    <button id="bvBookmarkBtn" class="bv-addr-btn" type="button" title="Épingler aux favoris" aria-label="Épingler aux favoris">☆</button>
+                    <button id="bvBookmarkBtn" class="bv-addr-btn" type="button" title="Épingler aux favoris" aria-label="Épingler aux favoris"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#star"></use></svg></button>
                   </form>
 
                   <div class="bv-actions">
@@ -231,7 +229,7 @@
                         <span class="bv-dl-txt">Capturer</span>
                         <span id="bvStreamBadge" class="bv-stream-badge hidden">0</span>
                       </button>
-                      <div id="bvDlMenu" class="bv-dl-menu hidden" role="menu">
+                      <div id="bvDlMenu" class="bv-dl-menu hidden" role="group" aria-label="Capturer la vidéo">
                         <div class="bv-dl-row">
                           <label for="bvDlQuality">Qualité</label>
                           <select id="bvDlQuality" class="bv-dl-select">
@@ -248,8 +246,8 @@
                           <input type="checkbox" id="bvDlSubs" />
                           <span>Avec sous-titres</span>
                         </label>
-                        <button id="bvDlServer" class="btn primary bv-dl-page" type="button">📺 Enregistrer sur le serveur (Tube)</button>
-                        <button id="bvDlPage" class="btn ghost bv-dl-page" type="button">⬇ Télécharger sur l'appareil</button>
+                        <button id="bvDlServer" class="btn primary bv-dl-page" type="button"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#server"></use></svg><span>Enregistrer dans Tube</span></button>
+                        <button id="bvDlPage" class="btn ghost bv-dl-page" type="button"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#download"></use></svg><span>Télécharger sur l'appareil</span></button>
                         <div id="bvStreamList" class="bv-stream-list hidden"></div>
                       </div>
                     </div>
@@ -262,7 +260,7 @@
                       <button id="bvMenuBtn" class="bv-btn" type="button" title="Options du navigateur" aria-label="Options">
                         <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
                       </button>
-                      <div id="bvToolsMenu" class="bv-tools-menu hidden" role="menu">
+                      <div id="bvToolsMenu" class="bv-tools-menu hidden" role="group" aria-label="Options du navigateur">
                         <div class="bv-menu-row">
                           <span>Qualité image (SD)</span>
                           <select id="bvQuality" class="bv-quality" title="Qualité du flux vidéo">
@@ -272,33 +270,33 @@
                           </select>
                         </div>
                         <button id="bvHd" class="bv-menu-item hidden" type="button">
-                          <span>🎬 Mode HD + Son (720p)</span>
+                          <span class="bv-menu-lbl"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#video"></use></svg>HD avec le son (720p)</span>
                           <span class="bv-pill-state">OFF</span>
                         </button>
                         <button id="bvAdblock" class="bv-menu-item active" type="button" aria-pressed="true">
-                          <span>🛡 Bloqueur de pubs / popups</span>
+                          <span class="bv-menu-lbl"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#shield"></use></svg>Bloqueur de pubs</span>
                           <span class="bv-pill-state">ON</span>
                         </button>
                         <button id="bvMobile" class="bv-menu-item" type="button" aria-pressed="false">
-                          <span>📱 Vue Mobile (au lieu de PC)</span>
+                          <span class="bv-menu-lbl"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#phone"></use></svg>Affichage mobile</span>
                           <span class="bv-pill-state">OFF</span>
                         </button>
                         <button id="bvPrivate" class="bv-menu-item" type="button" aria-pressed="false">
-                          <span>🕵️ Mode privé (sans cookies)</span>
+                          <span class="bv-menu-lbl"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#eyeoff"></use></svg>Mode privé (sans cookies)</span>
                           <span class="bv-pill-state">OFF</span>
                         </button>
                         <label id="bvTorRow" class="bv-menu-item bv-tor-row hidden">
-                          <span>🧅 Passer par Tor</span>
+                          <span class="bv-menu-lbl"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#globe"></use></svg>Passer par Tor</span>
                           <input type="checkbox" id="bvTor" />
                         </label>
                         <button id="bvNewIp" class="bv-menu-item hidden" type="button">
-                          <span>🔄 Nouvelle IP de sortie Tor</span>
+                          <span class="bv-menu-lbl"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#refresh"></use></svg>Nouvelle IP Tor</span>
                         </button>
                         <div class="bv-menu-sep"></div>
                         <div class="bv-menu-grid">
-                          <button id="bvPaste" class="bv-menu-mini" type="button">📋 Coller</button>
-                          <button id="bvKeyboard" class="bv-menu-mini" type="button">⌨ Clavier</button>
-                          <button id="bvClearCookies" class="bv-menu-mini bv-danger" type="button">🧹 Cookies</button>
+                          <button id="bvPaste" class="bv-menu-mini" type="button"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#paste"></use></svg><span>Coller</span></button>
+                          <button id="bvKeyboard" class="bv-menu-mini" type="button"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#keyboard"></use></svg><span>Clavier</span></button>
+                          <button id="bvClearCookies" class="bv-menu-mini bv-danger" type="button"><svg class="yt-ico" aria-hidden="true"><use href="/icons.svg#trash"></use></svg><span>Cookies</span></button>
                         </div>
                       </div>
                     </div>
@@ -340,6 +338,8 @@
       </main>
     </div>
 
+    <div class="yt-sheet-bg" aria-hidden="true"></div>
+
     <nav class="yt-bottom-nav" aria-label="Navigation mobile">
       <a class="yt-bnav-item hidden" id="bnavTube" href="/tube">
         <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M4 10v10h5v-6h6v6h5V10l-8-7-8 7z"/></svg>
@@ -356,6 +356,7 @@
       </button>
     </nav>
 
+    <script src="/ui.js"></script>
     <script src="/tor-ui.js"></script>
     <script src="/profile-ui.js"></script>
     <script src="/app.js"></script>

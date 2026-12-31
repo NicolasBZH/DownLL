@@ -244,7 +244,8 @@
     const close = document.createElement('button');
     close.type = 'button';
     close.className = 'bv-job-toast-close';
-    close.textContent = '✕';
+    close.innerHTML = window.DownLLUI.icon('close');
+    close.setAttribute('aria-label', 'Fermer');
     close.addEventListener('click', () => {
       if (activeToastSource) {
         activeToastSource.close();
@@ -290,16 +291,16 @@
         src.close();
         activeToastSource = null;
         fill.style.width = '100%';
-        title.textContent = 'Enregistré sur le serveur ✓';
+        title.textContent = 'Enregistré sur le serveur';
         meta.textContent = d.fileName ? String(d.fileName).slice(0, 32) : 'Prêt';
         if (d.videoId) {
           link.href = `/watch/${encodeURIComponent(d.videoId)}`;
-          link.textContent = '▶ Voir dans Tube';
+          link.textContent = 'Voir dans Tube';
           link.classList.remove('hidden');
         } else {
           link.href = `/api/file/${encodeURIComponent(jobId)}`;
           link.setAttribute('download', '');
-          link.textContent = '⬇ Récupérer';
+          link.textContent = 'Récupérer';
           link.classList.remove('hidden');
         }
         if (window.DownLL && window.DownLL.pollJobs) window.DownLL.pollJobs();
@@ -340,7 +341,9 @@
     if (!bookmarkBtn) return;
     const list = loadBookmarks();
     const saved = currentUrl && list.some((b) => normUrl(b.url) === normUrl(currentUrl));
-    bookmarkBtn.textContent = saved ? '★' : '☆';
+    bookmarkBtn.setAttribute('aria-pressed', saved ? 'true' : 'false');
+    // Téléphone : une fois sur un site, les favoris ne s'affichent qu'en touchant l'adresse.
+    if (bookmarksEl) bookmarksEl.classList.toggle('is-tucked', /^https?:/i.test(currentUrl || ''));
     bookmarkBtn.classList.toggle('active', !!saved);
   }
   function renderBookmarks() {
@@ -443,7 +446,7 @@
       const btnSrv = document.createElement('button');
       btnSrv.type = 'button';
       btnSrv.className = 'bv-stream-act primary';
-      btnSrv.textContent = '📺 Serveur';
+      btnSrv.textContent = 'Tube';
       btnSrv.title = 'Enregistrer sur le serveur (Tube)';
       btnSrv.addEventListener('click', () => {
         triggerDownload(s.url, 'server');
@@ -453,7 +456,8 @@
       const btnDev = document.createElement('button');
       btnDev.type = 'button';
       btnDev.className = 'bv-stream-act';
-      btnDev.textContent = '⬇';
+      btnDev.innerHTML = window.DownLLUI.icon('download');
+      btnDev.setAttribute('aria-label', 'Télécharger sur cet appareil');
       btnDev.title = 'Télécharger sur cet appareil';
       btnDev.addEventListener('click', () => {
         triggerDownload(s.url, 'device');
@@ -501,9 +505,9 @@
     } else if (msg.type === 'ad-blocked') {
       if (adblockBtn) adblockBtn.title = `${msg.count} pub(s) bloquée(s)`;
     } else if (msg.type === 'cookies-cleared') {
-      flash('Cookies et session effacés 🧹');
+      flash('Cookies et session effacés');
     } else if (msg.type === 'newip') {
-      flash('Nouvelle IP Tor obtenue 🔄');
+      flash('Nouvelle IP Tor obtenue');
     } else if (msg.type === 'download-started') {
       if (msg.target === 'device') {
         if (window.DownLL && window.DownLL.trackDownloadJob) {
@@ -561,7 +565,7 @@
       connected = false;
       stopPing();
       ws = null;
-      if (!leaving && mode === 'sd') setStatus('Déconnecté — reviens sur l’onglet Navigateur.');
+      if (!leaving && mode === 'sd') setStatus('Déconnecté. Touche ici pour te reconnecter.');
     };
   }
   function disconnectSd() {
@@ -667,7 +671,7 @@
       connected = false;
       stopPing();
       hdWs = null;
-      if (!leaving && mode === 'hd') setStatus('HD déconnecté.');
+      if (!leaving && mode === 'hd') setStatus('Déconnecté. Touche ici pour te reconnecter.');
     };
   }
   function disconnectHd() {
@@ -808,6 +812,19 @@
     send({ type: 'navigate', url: u });
     urlInput.blur();
   });
+  urlInput.addEventListener('focus', () => {
+    urlInput.select();
+    if (bookmarksEl) bookmarksEl.classList.add('is-open');
+  });
+  // Délai : laisse le temps au toucher sur un favori d'aboutir.
+  urlInput.addEventListener('blur', () => {
+    setTimeout(() => bookmarksEl && bookmarksEl.classList.remove('is-open'), 250);
+  });
+  // Session coupée : un toucher sur l'écran suffit pour repartir.
+  stage.addEventListener('pointerup', () => {
+    if (ws || hdWs) return;
+    reconnectActive(currentUrl || '');
+  });
   $('bvBack').addEventListener('click', () => send({ type: 'back' }));
   $('bvForward').addEventListener('click', () => send({ type: 'forward' }));
   $('bvReload').addEventListener('click', () => send({ type: 'reload' }));
@@ -856,6 +873,9 @@
       if (open) toolsMenu.classList.remove('hidden');
     });
   }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closePopovers();
+  });
   document.addEventListener('click', (e) => {
     if (dlMenu && !dlMenu.classList.contains('hidden') && !dlMenu.contains(e.target) && !dlBtn.contains(e.target)) {
       dlMenu.classList.add('hidden');
@@ -886,7 +906,7 @@
       adblockOn = !adblockOn;
       setMenuToggleState(adblockBtn, adblockOn);
       send({ type: 'adblock', enabled: adblockOn });
-      flash(adblockOn ? 'Bloqueur de pubs activé 🛡' : 'Bloqueur de pubs désactivé');
+      flash(adblockOn ? 'Bloqueur de pubs activé' : 'Bloqueur de pubs désactivé');
     });
   }
 
@@ -897,7 +917,7 @@
       if (stage) stage.classList.toggle('is-mobile-view', mobileMode);
       reconnectActive();
       closePopovers();
-      flash(mobileMode ? 'Vue Mobile activée 📱' : 'Vue PC activée');
+      flash(mobileMode ? 'Vue Mobile activée' : 'Vue PC activée');
     });
   }
 
@@ -907,7 +927,7 @@
       setMenuToggleState(privateBtn, privateMode);
       reconnectActive();
       closePopovers();
-      flash(privateMode ? 'Mode privé actif (cookies non enregistrés) 🕵️' : 'Session liée au profil actif');
+      flash(privateMode ? 'Mode privé actif (cookies non enregistrés)' : 'Session liée au profil actif');
     });
   }
 
@@ -927,7 +947,7 @@
         const txt = await navigator.clipboard.readText();
         if (txt) {
           send({ type: 'text', text: txt });
-          flash('Texte collé 📋');
+          flash('Texte collé');
         }
       } catch {
         const manual = prompt('Texte à coller dans la page :');
