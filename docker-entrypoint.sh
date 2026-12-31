@@ -16,6 +16,10 @@ fi
 # Mode navigateur "headful" (anti-détection renforcée) : on lance un écran
 # virtuel Xvfb et on pointe DISPLAY dessus. Activé avec BROWSER_HEADFUL=1.
 if [ "${BROWSER_HEADFUL:-0}" = "1" ] && command -v Xvfb >/dev/null 2>&1; then
+  # Un simple redémarrage du conteneur conserve /tmp et /run : les verrous de
+  # l'exécution précédente empêcheraient Xvfb et PulseAudio de se relancer.
+  rm -f /tmp/.X99-lock /tmp/.X100-lock /tmp/.X11-unix/X99 /tmp/.X11-unix/X100 \
+    /run/pulse/pid /run/pulse/native
   echo "→ Navigateur en mode headful (Xvfb :99)"
   Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 &
   export DISPLAY=:99
